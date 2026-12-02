@@ -1,18 +1,17 @@
 # Optional compatibility entrypoints. Primary workflow: ./build.ps1 (compiled C#).
 .DEFAULT_GOAL := setup
 DOTNET ?= $(if $(wildcard .tools/dotnet/dotnet),$(CURDIR)/.tools/dotnet/dotnet,dotnet)
-PYTHON ?= python3
 PWSH ?= $(if $(filter Windows_NT,$(OS)),powershell,pwsh)
 CHECKS_ARCH ?= auto
 CHECKS_CONFIGURATION ?= Release
 CHECKS_RID ?=
-CHECK_HOST = $(PWSH) -NoLogo -NoProfile -NonInteractive -File scripts/checks.ps1 -Python "$(PYTHON)" -Dotnet "$(DOTNET)" -Architecture "$(CHECKS_ARCH)" -Configuration "$(CHECKS_CONFIGURATION)" $(if $(strip $(CHECKS_RID)),-RuntimeIdentifier "$(CHECKS_RID)",)
+CHECK_HOST = $(PWSH) -NoLogo -NoProfile -NonInteractive -File scripts/checks.ps1 -Dotnet "$(DOTNET)" -Architecture "$(CHECKS_ARCH)" -Configuration "$(CHECKS_CONFIGURATION)" $(if $(strip $(CHECKS_RID)),-RuntimeIdentifier "$(CHECKS_RID)",)
 
 # Windows local measurements: docs/CHECK-PORT-BENCHMARKS.md. Build native tools
 # only for optional microbenchmarks; normal checks use the validated managed host.
 CHECKS_NATIVE_PATH := .tools/checks/native/$(CHECKS_RID)/$(CHECKS_CONFIGURATION)/BenchForge.Checks$(if $(filter Windows_NT,$(OS)),.exe,)
-CHECKS_NATIVE := "$(CURDIR)/$(CHECKS_NATIVE_PATH)" --python "$(PYTHON)"
-CHECKS_SOURCES := $(wildcard tools/BenchForge.Checks/*.cs) tools/BenchForge.Checks/BenchForge.Checks.csproj tools/BenchForge.Checks/scoreboard.html scripts/python_ast_inventory.py
+CHECKS_NATIVE := "$(CURDIR)/$(CHECKS_NATIVE_PATH)"
+CHECKS_SOURCES := $(wildcard tools/BenchForge.Checks/*.cs) tools/BenchForge.Checks/BenchForge.Checks.csproj tools/BenchForge.Checks/scoreboard.html
 ROSLYN_DLL := .tools/roslyn/$(CHECKS_RID)/$(CHECKS_CONFIGURATION)/BenchForge.DocumentationAudit.dll
 ROSLYN_JOBS ?= 8
 
@@ -57,8 +56,7 @@ check-ports: checks-execution-plan
 	$(CHECK_HOST) -Command identity
 	$(MAKE) checks-native "$(ROSLYN_DLL)"
 	"$(DOTNET)" build tools/BenchForge.Checks -c $(CHECKS_CONFIGURATION) -r $(CHECKS_RID) -o .tools/checks/managed/$(CHECKS_RID)/$(CHECKS_CONFIGURATION) --disable-build-servers -m:1 -nr:false -p:UseSharedCompilation=false
-	BENCHFORGE_DOTNET="$(DOTNET)" $(PYTHON) tests/check_ports/benchmark.py --prepare-baseline 68113cc72de785e5329a3df2bcf3087d0059c294 --prepare-only
-	BENCHFORGE_DOTNET="$(DOTNET)" BENCHFORGE_CHECKS_DLL="$(CURDIR)/$(CHECKS_MANAGED_DLL)" BENCHFORGE_CHECKS_NATIVE="$(CURDIR)/$(CHECKS_NATIVE_PATH)" BENCHFORGE_ROSLYN_DLL="$(CURDIR)/$(ROSLYN_DLL)" $(PYTHON) tests/check_ports/verify.py
+	$(DOTNET) test tests/BenchForge.Tooling.Tests/BenchForge.Tooling.Tests.csproj -c $(CHECKS_CONFIGURATION)
 
 
 
@@ -72,7 +70,8 @@ setup-windows:
 
 requirements-check:
 	$(CHECK_HOST) -Command requirements
-	$(PYTHON) -m unittest discover -s tests/requirements -v
+	$(CHECK_HOST) -Command strictdoc
+	$(DOTNET) test tests/BenchForge.Tooling.Tests/BenchForge.Tooling.Tests.csproj -c Release
 
 scoreboard:
 	$(CHECK_HOST) -Command scoreboard
@@ -81,7 +80,7 @@ setup-browser:
 	bash scripts/bootstrap.sh --browser
 
 requirements: requirements-check scoreboard
-	.tools/requirements-venv/bin/strictdoc export requirements --output-dir build/requirements
+	"$(DOTNET)" run --project tools/BenchForge.Checks/BenchForge.Checks.csproj -c Release -- strictdoc --output build/requirements/index.html
 
 generate:
 	$(CHECK_HOST) -Command generate
@@ -135,22 +134,18 @@ demo-procedure:
 demo-generated-mock:
 	$(DOTNET) run --project examples/BenchForge.GeneratedMockDemo/BenchForge.GeneratedMockDemo.csproj
 
-# Pure-Python source extraction tests; does not require GitHub-hosted runners.
+# Compiled C# InstrumentDefiner metadata checks (zero Python).
 definer-check:
-	$(PYTHON) -m unittest discover -s tests/instrument_definer -p 'test_*.py' -v
-	$(PYTHON) tools/InstrumentDefiner/definer.py validate instrument-definitions/drafts/keithley2400.definition.json
-	$(PYTHON) tools/InstrumentDefiner/definer.py validate instrument-definitions/drafts/example-two-mode-dmm.definition.json
+	$(DOTNET) test tests/BenchForge.Tooling.Tests/BenchForge.Tooling.Tests.csproj -c Release
+	$(DOTNET) run --project tools/BenchForge.InstrumentDefiner/BenchForge.InstrumentDefiner.csproj -c Release -- discover instruments
 
-
-# The Python reference is copied into the same DocFX site.
 .PHONY: docs docs-check
 docs-check:
 	$(CHECK_HOST) -Command roslyn
 	$(CHECK_HOST) -Command docs
-	$(PYTHON) -m unittest discover -s tests/documentation -v
+	$(DOTNET) test tests/BenchForge.Tooling.Tests/BenchForge.Tooling.Tests.csproj -c Release
 
 docs: check-generated docs-check
-	.tools/docs-venv/bin/python -m sphinx -W --keep-going -b html docs/python build/python
 	$(DOTNET) tool run docfx docfx.json
 
 .PHONY: demo-capture artifact-check artifact-recovery ownership-probes
@@ -180,17 +175,13 @@ demo-alpha:
 alpha-check: check-generated import-check demo-alpha
 	$(DOTNET) test tests/BenchForge.Host.Tests/BenchForge.Host.Tests.csproj --configuration Release
 
-# Full external source inventory from a pinned local checkout.
 .PHONY: instrument-source-inventory
-INSTRUMENT_SOURCE_ROOT ?= external/instrument-source
 instrument-source-inventory:
-	$(PYTHON) tools/InstrumentDefiner/discover_catalog.py --source-root $(INSTRUMENT_SOURCE_ROOT) --manifest build/instrument-all-classes.csv --inventory build/instrument-source-inventory.json
+	$(DOTNET) run --project tools/BenchForge.InstrumentDefiner/BenchForge.InstrumentDefiner.csproj -c Release -- discover instruments
 
-# Normalize imported descriptor descriptions without silently accepting inferred units.
 .PHONY: instrument-normalize
-INSTRUMENT_DESCRIPTORS ?= build/instrument-descriptors.csv
 instrument-normalize:
-	$(PYTHON) tools/InstrumentDefiner/normalize_descriptions.py $(INSTRUMENT_DESCRIPTORS) build/instrument-descriptors-normalized.csv
+	$(DOTNET) run --project tools/BenchForge.InstrumentDefiner/BenchForge.InstrumentDefiner.csproj -c Release -- normalize instruments
 
 # Schema-v2 simulation-only emitter. Never enables physical I/O from unreviewed data.
 .PHONY: generate-v2-preview check-v2-preview

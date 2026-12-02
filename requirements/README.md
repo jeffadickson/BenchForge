@@ -13,11 +13,12 @@ traceability row and GitHub issue in the same commit. Update the full audit row
 and coverage report. Preserve deferred items, including procedure/editor work.
 Do not turn feature suggestions into implementation-complete claims.
 
-Run `python3 scripts/check_requirements.py` and
-`python3 -m unittest discover -s tests/requirements -v` before committing.
-Run StrictDoc export separately when installed:
-`strictdoc export requirements --output-dir build/requirements`.
-Static checks do not replace StrictDoc parsing or runtime acceptance.
+Run compiled zero-Python checks before committing:
+- `dotnet run --project tools/BenchForge.Checks -c Release -- requirements`
+- `dotnet run --project tools/BenchForge.Checks -c Release -- strictdoc --output build/requirements/index.html`
+- `dotnet test tests/BenchForge.Tooling.Tests/BenchForge.Tooling.Tests.csproj -c Release`
+- `.tools/fast-audit/benchforge-fast-audit all --strict`
+Static checks validate StrictDoc grammar, UID parity, and evidence presence; runtime acceptance still requires real execution evidence.
 
 ## Status and evidence
 

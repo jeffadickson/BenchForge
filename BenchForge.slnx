@@ -22,9 +22,11 @@
     <Project Path="tests/BenchForge.Experiments.Tests/BenchForge.Experiments.Tests.csproj" />
     <Project Path="tests/BenchForge.Host.Tests/BenchForge.Host.Tests.csproj" />
     <Project Path="tests/BenchForge.Ivi.Official.Tests/BenchForge.Ivi.Official.Tests.csproj" />
+    <Project Path="tests/BenchForge.LabExamples.Tests/BenchForge.LabExamples.Tests.csproj" />
     <Project Path="tests/BenchForge.Procedures.Tests/BenchForge.Procedures.Tests.csproj" />
     <Project Path="tests/BenchForge.Tests/BenchForge.Tests.csproj" />
     <Project Path="tests/BenchForge.TimeSeries.Sqlite.Tests/BenchForge.TimeSeries.Sqlite.Tests.csproj" />
+    <Project Path="tests/BenchForge.Tooling.Tests/BenchForge.Tooling.Tests.csproj" />
     <Project Path="tests/BenchForge.UI.Tests/BenchForge.UI.Tests.csproj" />
     <Project Path="tests/UnitsNet.Plotting.Tests/UnitsNet.Plotting.Tests.csproj" />
   </Folder>
@@ -33,6 +35,7 @@
     <Project Path="tools/BenchForge.BrowserSetup/BenchForge.BrowserSetup.csproj" />
     <Project Path="tools/BenchForge.DocumentationAudit/BenchForge.DocumentationAudit.csproj" />
     <Project Path="tools/BenchForge.DriverGen/BenchForge.DriverGen.csproj" />
+    <Project Path="tools/BenchForge.InstrumentDefiner/BenchForge.InstrumentDefiner.csproj" />
     <Project Path="tools/BenchForge.RecoveryProbe/BenchForge.RecoveryProbe.csproj" />
     <Project Path="tools/BenchForge.CheckWorkflow/BenchForge.CheckWorkflow.csproj" />
     <Project Path="tools/BenchForge.Checks/BenchForge.Checks.csproj" />
@@ -43,6 +46,7 @@
     <Project Path="examples/BenchForge.DiDemo/BenchForge.DiDemo.csproj" />
     <Project Path="examples/BenchForge.ExperimentDemo/BenchForge.ExperimentDemo.csproj" />
     <Project Path="examples/BenchForge.GeneratedMockDemo/BenchForge.GeneratedMockDemo.csproj" />
+    <Project Path="examples/BenchForge.LabExamples/BenchForge.LabExamples.csproj" />
     <Project Path="examples/BenchForge.ProcedureDemo/BenchForge.ProcedureDemo.csproj" />
     <Project Path="examples/BenchForge.ThermalCycleDemo/BenchForge.ThermalCycleDemo.csproj" />
     <Project Path="examples/BenchForge.TypedMockDemo/BenchForge.TypedMockDemo.csproj" />

@@ -7,8 +7,11 @@ requirement when its scope already covers the change; do not create duplicate
 requirements merely to increase counts. Keep deferred work explicitly tracked.
 
 Read requirements/README.md before changing behavior. Run
-`python3 scripts/check_requirements.py` and the applicable focused tests.
-For tracker changes also run `python3 -m unittest discover -s tests/requirements -v`.
+`dotnet run --project tools/BenchForge.Checks -c Release -- requirements`,
+`dotnet run --project tools/BenchForge.Checks -c Release -- strictdoc`, and the
+applicable focused tests (no Python scripts). For tracker or tooling changes also
+run `dotnet test tests/BenchForge.Tooling.Tests/BenchForge.Tooling.Tests.csproj -c Release`
+and `.tools/fast-audit/benchforge-fast-audit all --strict`.
 Record commands and limitations honestly. Source or a test name is not proof of
 passing acceptance. Verified needs a versioned JSON execution evidence report
 with tested_commit (full SHA), platform, command, result=passed and requirements

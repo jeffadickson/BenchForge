@@ -291,6 +291,99 @@ static int run_paths(const fs::path& root) {
     return 0;
 }
 
+static int run_strictdoc(const fs::path& root) {
+    fs::path sdoc_path = root / "requirements/benchforge.sdoc";
+    std::ifstream in(sdoc_path, std::ios::binary);
+    if (!in) {
+        std::cerr << "ERROR: Missing requirements/benchforge.sdoc\n";
+        return 1;
+    }
+    std::vector<std::string> errors;
+    std::vector<std::string> uids;
+    bool has_document = false;
+    bool in_req = false;
+    int open_sections = 0;
+    int close_sections = 0;
+    std::string cur_uid, cur_status, cur_title, cur_stmt;
+    int block_idx = 0;
+
+    auto flush_req = [&]() {
+        if (!in_req) return;
+        ++block_idx;
+        if (cur_uid.empty()) errors.push_back("StrictDoc requirement #" + std::to_string(block_idx) + ": missing UID");
+        else uids.push_back(cur_uid);
+        if (cur_status.empty()) errors.push_back((cur_uid.empty() ? "#" + std::to_string(block_idx) : cur_uid) + ": missing STATUS");
+        if (cur_title.empty()) errors.push_back((cur_uid.empty() ? "#" + std::to_string(block_idx) : cur_uid) + ": missing TITLE");
+        if (cur_stmt.empty()) errors.push_back((cur_uid.empty() ? "#" + std::to_string(block_idx) : cur_uid) + ": missing STATEMENT");
+        cur_uid.clear(); cur_status.clear(); cur_title.clear(); cur_stmt.clear();
+        in_req = false;
+    };
+
+    std::string line;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line == "[DOCUMENT]") { has_document = true; flush_req(); }
+        else if (line == "[SECTION]") { ++open_sections; flush_req(); }
+        else if (line == "[/SECTION]") { ++close_sections; flush_req(); }
+        else if (line == "[REQUIREMENT]") { flush_req(); in_req = true; }
+        else if (in_req) {
+            if (line.rfind("UID:", 0) == 0) cur_uid = line.substr(4);
+            else if (line.rfind("STATUS:", 0) == 0) cur_status = line.substr(7);
+            else if (line.rfind("TITLE:", 0) == 0) cur_title = line.substr(6);
+            else if (line.rfind("STATEMENT:", 0) == 0) cur_stmt = line.substr(10);
+            auto trim = [](std::string& s) {
+                size_t a = s.find_first_not_of(" \t");
+                if (a == std::string::npos) { s.clear(); return; }
+                size_t b = s.find_last_not_of(" \t");
+                s = s.substr(a, b - a + 1);
+            };
+            trim(cur_uid); trim(cur_status); trim(cur_title); trim(cur_stmt);
+        }
+    }
+    flush_req();
+
+    if (!has_document) errors.push_back("StrictDoc missing [DOCUMENT] header");
+    if (open_sections != close_sections) errors.push_back("Unbalanced StrictDoc [SECTION]/[/SECTION]");
+
+    std::vector<std::string> sorted_uids = uids;
+    std::sort(sorted_uids.begin(), sorted_uids.end());
+    for (size_t i = 1; i < sorted_uids.size(); ++i) {
+        if (sorted_uids[i] == sorted_uids[i - 1])
+            errors.push_back("Duplicate StrictDoc UID: " + sorted_uids[i]);
+    }
+
+    auto trace_rows = parse_csv(root / "requirements/traceability.csv");
+    std::vector<std::string> trace_uids;
+    for (size_t r = 1; r < trace_rows.size(); ++r) {
+        if (!trace_rows[r].empty() && !trace_rows[r][0].empty()) trace_uids.push_back(trace_rows[r][0]);
+    }
+    std::sort(trace_uids.begin(), trace_uids.end());
+    if (sorted_uids != trace_uids) {
+        errors.push_back("StrictDoc UID set (" + std::to_string(sorted_uids.size()) +
+                         ") does not match traceability.csv (" + std::to_string(trace_uids.size()) + ")");
+    }
+
+    if (!errors.empty()) {
+        for (const auto& e : errors) std::cerr << "ERROR: " << e << "\n";
+        return 1;
+    }
+    std::cout << "StrictDoc OK (C++20): " << sorted_uids.size() << " requirements, " << open_sections << " sections, 100% parity.\n";
+    return 0;
+}
+
+static int run_no_python(const fs::path& root, bool strict) {
+    auto tracked = git_tracked_files(root);
+    std::vector<std::string> py_files;
+    for (const auto& rel : tracked) {
+        if (rel.size() >= 3 && rel.compare(rel.size() - 3, 3, ".py") == 0) {
+            py_files.push_back(rel);
+        }
+    }
+    std::cout << "No-Python audit: " << py_files.size() << " tracked .py file(s)\n";
+    for (const auto& f : py_files) std::cerr << "  PYTHON: " << f << "\n";
+    return (strict && !py_files.empty()) ? 1 : 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -313,7 +406,7 @@ int main(int argc, char** argv) {
             } else if (arg == "--jobs" && i + 1 < argc) {
                 jobs = static_cast<unsigned>(std::clamp(std::stoi(argv[++i]), 1, 256));
             } else if (arg == "--help" || arg == "-h") {
-                std::cout << "Usage: benchforge-fast-audit [neutrality|paths|all] [--root PATH] [--strict] [--output PATH] [--jobs N]\n";
+                std::cout << "Usage: benchforge-fast-audit [neutrality|paths|sdoc|no-python|all] [--root PATH] [--strict] [--output PATH] [--jobs N]\n";
                 return 0;
             } else {
                 positional.push_back(arg);
@@ -321,16 +414,16 @@ int main(int argc, char** argv) {
         }
         if (!positional.empty()) command = positional[0];
 
-        if (command == "neutrality") {
-            return run_neutrality(root, strict, output_path, jobs);
-        }
-        if (command == "paths") {
-            return run_paths(root);
-        }
+        if (command == "neutrality") return run_neutrality(root, strict, output_path, jobs);
+        if (command == "paths") return run_paths(root);
+        if (command == "sdoc") return run_strictdoc(root);
+        if (command == "no-python") return run_no_python(root, strict);
         if (command == "all") {
             int r1 = run_neutrality(root, strict, output_path, jobs);
             int r2 = run_paths(root);
-            return (r1 != 0 || r2 != 0) ? 1 : 0;
+            int r3 = run_strictdoc(root);
+            int r4 = run_no_python(root, strict);
+            return (r1 != 0 || r2 != 0 || r3 != 0 || r4 != 0) ? 1 : 0;
         }
         std::cerr << "Unknown command: " << command << "\n";
         return 2;

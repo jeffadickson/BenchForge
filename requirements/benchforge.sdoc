@@ -1466,3 +1466,68 @@ UID: BD-CFG-012
 STATUS: Active
 TITLE: BD-CFG-012 P1 Guided setup and configuration repair
 STATEMENT: The setup workflow shall guide discovery, identification and naming, alternate-route association, role assignment, validation and review/save, while supporting manual entry and offline editing of versioned configuration. It shall explain unresolved or ambiguous mappings, distinguish untested configuration from validated connections, preserve the prior saved configuration after failed validation or cancelled editing, and provide repair when bench connections change. Acceptance: Complete a simple Ethernet setup without a serial or typed VISA string; save an explicitly untested offline draft; export and reload equivalent role/controller/route mappings; repair a missing adapter with an old/new preview and no mutation of active run snapshots. Device validation shall use the canonical reservation authority and shall not reset or enable outputs. Reviewed IVI binding import shall preserve the source revision, declared module, driver session, original resource descriptor and standard option/channel maps in a versioned offline draft. Acceptance: Require explicit target/association confirmation; reject stale catalogs, duplicate physical route assignment and conflicting role replacement; roundtrip bindings without requiring serial numbers; keep schema-one configurations readable; block activation and device probes for unsupported bindings. The setup tab shall retain its IVI lease capability in session storage across reload, inspect cached host state before permitting operations, retain the capability after transient inspection failure, and discard a host-rejected stale capability without claiming physical recovery. It shall suppress overlapping instrument button actions and consume each activation/recovery confirmation at dispatch; reload shall never reopen or automatically retry a driver. Operators shall be able to inspect a privately retained lease capability from another tab without opening a driver, replacing an active tab lease, or bypassing host validation. Measurement controls shall list declared provider functions and render response units and provenance without deriving units from a later status snapshot. Setup shall inspect unresolved startup ownership and show missing providers or changed route mappings. Acceptance: Require a fresh successful inspection and explicit confirmation for each reconciliation attempt; consume confirmation on failure, invalidate stale reviews after failed inspection, and never reopen a driver or infer physical recovery from a stale browser lease. The setup tab shall renew its retained control owner independently of instrument actions, validate acknowledgment epoch/generation/peer/sequence and stop on terminal ownership rejection. Acceptance: Never reopen after loss, retain recovery details, stop renewal after close or page departure, reject stale lifecycle inspection responses and show shutdown outcomes without providing a browser stop-host action.
+
+[SECTION]
+TITLE: Dual-Mode Lab Example Tests (Mocks and Real Instrument Transports)
+
+[REQUIREMENT]
+UID: BD-EX-001
+STATUS: Active
+TITLE: BD-EX-001 P1 Example 1 - 28V Power Bus Turn-On and Inrush Compliance
+STATEMENT: BenchForge shall provide an executable 28V spacecraft power-bus turn-on and inrush compliance example running identical client code against both Cameo-script unit-typed mocks and live SCPI-over-TCP instrument sessions. Acceptance: Block output enable prior to compliance configuration, enforce 28V/4A/120W hard limits, verify measured voltage/current via PSU and DMM, and transition cleanly to safe state in both mock and SCPI-TCP modes.
+
+[REQUIREMENT]
+UID: BD-EX-002
+STATUS: Active
+TITLE: BD-EX-002 P1 Example 2 - Fail-Safe OVP/OPP Hard Limits and Monotonic Tightening
+STATEMENT: BenchForge shall provide an executable fail-safe over-voltage and over-power protection example demonstrating monotonic hard-limit tightening, hardware protection register programming, and fail-closed rejection on both Cameo mocks and SCPI-over-TCP drivers. Acceptance: Reject limit relaxation, block over-voltage with BF-HARDLIMIT-VOLT and over-power with BF-HARDLIMIT-POWER, invoke ProgramAllHardwareLimitsAsync, and verify honest HardwareProtectionReport provenance in both modes.
+
+[REQUIREMENT]
+UID: BD-EX-003
+STATUS: Active
+TITLE: BD-EX-003 P1 Example 3 - Multi-Point I-V Load Regulation Sweep
+STATEMENT: BenchForge shall provide an executable multi-point current-voltage load regulation sweep coupling a DC power supply, programmable electronic load, and DMM across both coupled digital-twin mocks and SCPI-over-TCP drivers. Acceptance: Step load sink current from 0 A through 1.5 A within hard limits, record bus voltage at each operating point, observe harness IR voltage droop in digital-twin mock mode, and return all instruments to safe state.
+
+[REQUIREMENT]
+UID: BD-EX-004
+STATUS: Active
+TITLE: BD-EX-004 P1 Example 4 - Power Rail Switching Ripple SIMD Oscilloscope Check
+STATEMENT: BenchForge shall provide an executable oscilloscope waveform acquisition and SIMD ripple characterization example operating identically over Cameo mocks and SCPI-over-TCP oscilloscope sessions. Acceptance: Configure vertical scale, acquire voltage waveform samples, compute DC mean and AC RMS ripple via WaveformAnalyzer.Analyze, and verify ripple remains below the flight rail ceiling in both modes.
+
+[REQUIREMENT]
+UID: BD-EX-005
+STATUS: Active
+TITLE: BD-EX-005 P1 Example 5 - TVAC Thermal Soak and Accelerated Cycling
+STATEMENT: BenchForge shall provide an executable TVAC thermal soak and cycling example using AdjustableSimulationClock and thermal hard limits over both Cameo-script thermal ODE mocks and SCPI-over-TCP thermal controller sessions. Acceptance: Reject out-of-envelope temperature setpoints with BF-HARDLIMIT-TEMP, cycle hot and cold setpoints deterministically without wall-clock sleeps, and confirm temperature progression in Cameo mock mode and SCPI-TCP command round-trip.
+
+[REQUIREMENT]
+UID: BD-EX-006
+STATUS: Active
+TITLE: BD-EX-006 P1 Example 6 - Switch-Matrix Isolation and Continuity Verification
+STATEMENT: BenchForge shall provide an executable relay switch-matrix isolation and continuity example operating over both switch-gated digital-twin mocks and SCPI-over-TCP PSU/DMM sessions. Acceptance: Verify open-circuit isolation before relay closure, close BUS_A->UUT_V route, confirm active closed route count and bus voltage reading, and disconnect all relays cleanly on teardown.
+
+[REQUIREMENT]
+UID: BD-EX-007
+STATUS: Active
+TITLE: BD-EX-007 P1 Example 7 - S-Band RF Link Checkout and +10 dBm Damage Ceiling
+STATEMENT: BenchForge shall provide an executable S-Band RF signal generator, reference frequency counter, and RF power sensor checkout enforcing LNA damage limits over both Cameo RF mocks and SCPI-over-TCP RF instrument sessions. Acceptance: Configure 2.25 GHz carrier and safe RF power, fail closed with BF-HARDLIMIT-POWER above +10 dBm, and verify 10 MHz counter and RF power sensor measurements in both modes.
+
+[REQUIREMENT]
+UID: BD-EX-008
+STATUS: Active
+TITLE: BD-EX-008 P1 Example 8 - VNA S-Parameter Sweep and LCR Impedance Check
+STATEMENT: BenchForge shall provide an executable VNA S-parameter sweep and decoupling-capacitor LCR impedance example enforcing frequency and RF source power limits over both Cameo mocks and SCPI-over-TCP LCR sessions. Acceptance: Reject excessive VNA source power with BF-HARDLIMIT-POWER, acquire a 21-point S21 sweep, and measure capacitance and equivalent series resistance in both modes.
+
+[REQUIREMENT]
+UID: BD-EX-009
+STATUS: Active
+TITLE: BD-EX-009 P1 Example 9 - Watchdog Safety Interlock, DIO Arming and E-STOP Recovery
+STATEMENT: BenchForge shall provide an executable dead-man watchdog safety interlock, discrete DIO arming, DAQ scan, and E-STOP recovery example over both Cameo mocks and SCPI-over-TCP PSU sessions. Acceptance: Assert discrete DIO arm line, keep watchdog armed via heartbeat kicks, confirm automatic watchdog trip upon simulated timeout, execute EmergencySafeAllAsync, and require explicit operator ResetAndArmAsync to re-arm.
+
+[REQUIREMENT]
+UID: BD-EX-010
+STATUS: Active
+TITLE: BD-EX-010 P1 Example 10 - Brotli FlightRecorder Replay, HTML Acceptance Report and Live GUI Front Panel
+STATEMENT: BenchForge shall provide an executable end-to-end qualification evidence example combining live Web Front Panel control, Brotli hash-chained FlightRecorder capture and deterministic replay, and standalone HTML5 Flight Acceptance Report generation over both Cameo mocks and SCPI-over-TCP sessions. Acceptance: Accept nominal PSU commands and reject over-voltage commands with HTTP 409 via BenchFrontPanelServer, save and reload a Brotli trace with valid SHA-256 hash chain, and render an HTML acceptance report containing the UUT serial.
+
+[/SECTION]

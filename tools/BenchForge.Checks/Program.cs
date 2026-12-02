@@ -7,7 +7,6 @@ internal static class Program
 {
     internal static int Jobs = Math.Min(Environment.ProcessorCount, 8);
     internal static string Root = Directory.GetCurrentDirectory();
-    internal static string Python = OperatingSystem.IsWindows() ? "python" : "python3";
 
     private static int Main(string[] args)
     {
@@ -24,7 +23,7 @@ internal static class Program
         try
         {
             Root = Path.GetFullPath(Take("--root") ?? Root);
-            Python = Take("--python") ?? Python;
+            _ = Take("--python"); // Ignored legacy option; all checks run natively in C#/C++20 without Python.
             var dotnet = Take("--dotnet") ?? Environment.GetEnvironmentVariable("BENCH_SETUP_DOTNET") ?? "dotnet";
             var probe = Take("--probe");
             if (Take("--jobs") is { } jobs) Jobs = Math.Clamp(int.Parse(jobs), 1, 256);
@@ -35,10 +34,11 @@ internal static class Program
             return command switch
             {
                 "requirements" => Requirements.Run(),
+                "strictdoc" => Requirements.StrictDocCheck(output),
                 "scoreboard" => Reports.Scoreboard(output),
                 "neutrality" => Reports.Neutrality(output, strict),
                 "compare" => Reports.Compare(Take("--roslyn")!, Take("--portable")!, output!),
-                "docs" => Documentation.Gate(Take("--baseline")),
+                "docs" => Documentation.Gate(Take("--baseline"), Take("--roslyn-report")),
                 "preflight" => Documentation.Preflight(output, strict),
                 "catalog" => Helpers.Catalog(),
                 "clean-generated" => Helpers.CleanGenerated(),
@@ -57,7 +57,7 @@ internal static class Program
 
     private static int Usage()
     {
-        Console.WriteLine("BenchForge.Checks requirements|scoreboard|neutrality|compare|docs|preflight|catalog|clean-generated|artifact-recovery|ownership-restart|ownership-shutdown|owner-heartbeat --root PATH [--jobs N] [--output PATH] [--strict] [--python EXE] [--dotnet EXE] [--probe PATH]");
+        Console.WriteLine("BenchForge.Checks requirements|strictdoc|scoreboard|neutrality|compare|docs|preflight|catalog|clean-generated|artifact-recovery|ownership-restart|ownership-shutdown|owner-heartbeat --root PATH [--jobs N] [--output PATH] [--roslyn-report PATH] [--strict] [--dotnet EXE] [--probe PATH]");
         return 2;
     }
 

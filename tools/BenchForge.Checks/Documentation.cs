@@ -6,29 +6,18 @@ using static LexicalPatterns;
 internal static class Documentation
 {
     private static readonly string[] Areas = ["src", "tools", "scripts", "examples", "tests", "generated"];
-    private static readonly HashSet<string> Skip = ["bin", "obj", "__pycache__", ".git", ".venv"];
+    private static readonly HashSet<string> Skip = ["bin", "obj", ".git"];
     private static bool Match(string text, string pattern) => Regex.IsMatch(text, pattern, RegexOptions.Singleline | RegexOptions.CultureInvariant);
-    private static string[] Files(bool portable) => Areas.Take(portable ? 6 : 5).SelectMany(area =>
-        Directory.Exists(Data.At(area)) ? Directory.EnumerateFiles(Data.At(area), "*", SearchOption.AllDirectories)
-            .Where(p => !Data.Relative(p).Split('/').Any(x => portable ? Skip.Contains(x) : x is "bin" or "obj" or "__pycache__"))
+    private static string[] CSharpFiles() => Areas.SelectMany(area =>
+        Directory.Exists(Data.At(area)) ? Directory.EnumerateFiles(Data.At(area), "*.cs", SearchOption.AllDirectories)
+            .Where(p => !Data.Relative(p).Split('/').Any(x => Skip.Contains(x)))
             .Where(p => !p.EndsWith(".feature.cs", StringComparison.OrdinalIgnoreCase))
-            .Where(p => portable ? Path.GetExtension(p) is ".cs" or ".py" : Path.GetExtension(p) == ".py").Order(Data.PathOrder) : Enumerable.Empty<string>()).ToArray();
+            .Order(Data.PathOrder) : Enumerable.Empty<string>()).ToArray();
 
-    private static List<JsonNode>[] PythonRows(string[] files, bool portable)
+    internal static int Gate(string? baseline, string? roslynReport = null)
     {
-        if (files.Length == 0) return [];
-        var request = new JsonArray(files.Select(p => (JsonNode)new JsonObject { ["file"] = p, ["encoding"] = portable ? "utf-8-sig" : "utf-8" }).ToArray());
-        var helper = Path.Combine(AppContext.BaseDirectory, "python_ast_inventory.py");
-        if (!File.Exists(helper)) helper = Data.At("scripts/python_ast_inventory.py");
-        var parsed = JsonNode.Parse(Data.Run(Program.Python, [helper], request.ToJsonString()))!.AsArray();
-        return parsed.Select((rows, i) => rows!.AsArray().Where(r => !portable || r!["portable"]!.GetValue<bool>()).Where(r => !portable || !r!["documented"]!.GetValue<bool>())
-            .Select(r => (JsonNode)Data.Row(Data.Relative(files[i]), r!["symbol"].Text(), r["line"]!.GetValue<int>(), r["documented"]!.GetValue<bool>() ? [] : ["docstring"])).ToList()).ToArray();
-    }
-
-    internal static int Gate(string? baseline)
-    {
-        var rows = Data.Json(Data.At("build/api-audit.json")).AsArray().Select(r => r!.DeepClone()).ToList();
-        rows.AddRange(PythonRows(Files(false), false).SelectMany(x => x));
+        var reportPath = roslynReport ?? Data.At("build/api-audit.json");
+        var rows = Data.Json(reportPath).AsArray().Select(r => r!.DeepClone()).ToList();
         rows = rows.OrderBy(r => r["path"].Text(), Data.Order).ThenBy(r => r["symbol"].Text(), Data.Order).ToList();
         var current = rows.SelectMany(r => r["issues"]!.AsArray().Select(i => r["path"].Text() + "::" + r["symbol"].Text() + "::" + i.Text())).ToHashSet();
         var previous = Data.Json(baseline ?? Data.At("docs/api-documentation-baseline.json")).AsArray().Select(x => x.Text()).ToHashSet();
@@ -104,17 +93,13 @@ internal static class Documentation
 
     internal static int Preflight(string? output, bool strict)
     {
-        var files = Files(true); var python = files.Where(p => Path.GetExtension(p) == ".py").ToArray();
-        // CPython owns grammar parsing only; C# performs the checks and merges reports.
-        var pythonTask = Task.Run(() => PythonRows(python, true));
-        var cs = files.Where(p => Path.GetExtension(p) == ".cs").ToArray();
-        var csRows = Program.Map(cs, CSharp); var pyRows = pythonTask.GetAwaiter().GetResult();
-        var byFile = cs.Select((p, i) => (p, rows: csRows[i])).Concat(python.Select((p, i) => (p, rows: pyRows[i]))).ToDictionary(x => x.p, x => x.rows);
-        var findings = files.SelectMany(p => byFile[p]).ToArray();
+        var cs = CSharpFiles();
+        var csRows = Program.Map(cs, CSharp);
+        var findings = csRows.SelectMany(x => x).ToArray();
         var gaps = findings.Sum(r => r["issues"]!.AsArray().Count);
-        var report = new JsonObject { ["checker"] = "portable-lexical-preflight", ["authoritative"] = false, ["files"] = new JsonObject { ["cs"] = cs.Length, ["py"] = python.Length }, ["gapCount"] = gaps, ["findings"] = new JsonArray(findings) };
+        var report = new JsonObject { ["checker"] = "portable-lexical-preflight", ["authoritative"] = false, ["files"] = new JsonObject { ["cs"] = cs.Length, ["py"] = 0 }, ["gapCount"] = gaps, ["findings"] = new JsonArray(findings) };
         if (output is not null) Data.Write(output, report);
-        Console.WriteLine($"Portable documentation preflight: {{'cs': {cs.Length}, 'py': {python.Length}}}, {gaps} gaps; Roslyn CI remains authoritative");
+        Console.WriteLine($"Portable documentation preflight: {{'cs': {cs.Length}, 'py': 0}}, {gaps} gaps; Roslyn CI remains authoritative");
         foreach (var row in findings.Take(50)) Console.WriteLine($"{row["path"].Text()}:{row["line"]}: {string.Join(", ", row["issues"]!.AsArray().Select(x => x.Text()))}");
         return strict && gaps > 0 ? 1 : 0;
     }

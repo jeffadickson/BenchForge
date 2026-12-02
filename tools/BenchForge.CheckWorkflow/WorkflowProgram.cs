@@ -56,7 +56,9 @@ internal static class WorkflowProgram
         Console.OutputEncoding = new UTF8Encoding(false);
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
         Program.Root = Path.GetFullPath(Value("--root", "."));
-        Program.Python = Value("--python", OperatingSystem.IsWindows() ? "python" : "python3");
+        _ = Value("--python", ""); // Ignored legacy option; all checks are compiled C#/C++20 with zero Python.
+        var dotnetExe = Value("--dotnet", "dotnet");
+        var configuration = Value("--configuration", "Release");
         if (!int.TryParse(Value("--jobs", "8"), out var jobs) || jobs is < 1 or > 256) throw new ArgumentException("--jobs must be 1..256");
         Program.Jobs = jobs;
         if (!int.TryParse(Value("--timeout-seconds", "300"), out var timeout) || timeout is < 1 or > 3600) throw new ArgumentException("--timeout-seconds must be 1..3600");
@@ -68,14 +70,15 @@ internal static class WorkflowProgram
             Console.WriteLine(new JsonObject { ["architecture"] = architecture, ["os_architecture"] = RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant(), ["runtime"] = RuntimeInformation.RuntimeIdentifier, ["framework"] = RuntimeInformation.FrameworkDescription }.ToJsonString());
             return 0;
         }
-        if (!new[] { "checks", "checks-only", "requirements", "scoreboard", "neutrality", "neutrality-strict", "roslyn", "preflight", "docs", "compare", "build", "test", "generate", "plan" }.Contains(command)) throw new ArgumentException($"Unknown command {command}");
+        if (!new[] { "checks", "checks-only", "requirements", "strictdoc", "scoreboard", "neutrality", "neutrality-strict", "roslyn", "preflight", "docs", "compare", "build", "test", "generate", "plan" }.Contains(command)) throw new ArgumentException($"Unknown command {command}");
         Directory.SetCurrentDirectory(Program.Root);
         if (command is "build" or "test" or "generate" or "plan")
             return await DeveloperTasks.Run(command == "plan" ? Value("--task", "build") : command,
-                Value("--dotnet", "dotnet"), Value("--configuration", "Release"), command == "plan", timeout, Value("--test-filter", ""));
+                dotnetExe, configuration, command == "plan", timeout, Value("--test-filter", ""));
         if (command is not ("checks" or "checks-only")) return command switch
         {
             "requirements" => Requirements.Run(),
+            "strictdoc" => Requirements.StrictDocCheck(null),
             "scoreboard" => Reports.Scoreboard(null),
             "neutrality" => Reports.Neutrality("build/source-neutrality-audit.json", false),
             "neutrality-strict" => Reports.Neutrality("build/source-neutrality-audit.json", true),
@@ -101,16 +104,10 @@ internal static class WorkflowProgram
             finally { Output.Value = null; Errors.Value = null; }
             return new Result(name, timer.Elapsed.TotalMilliseconds, code, stdout.ToString(), stderr.ToString());
         });
-        Task<Result> Python(string name, params string[] arguments) => Task.Run(async () =>
+        Task<Result> DotnetRun(string name, params string[] arguments) => Task.Run(async () =>
         {
             var timer = Stopwatch.StartNew();
-            var info = new ProcessStartInfo(Program.Python) { WorkingDirectory = Program.Root, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
-            info.Environment["PYTHONIOENCODING"] = "utf-8";
-            info.Environment["PYTHONDONTWRITEBYTECODE"] = "1";
-            // Keep test fixtures inside the writable checkout, including sandboxed hosts.
-            var temporary = Data.At("build/check-workflow-temp");
-            Directory.CreateDirectory(temporary);
-            foreach (var variable in new[] { "TEMP", "TMP", "TMPDIR" }) info.Environment[variable] = temporary;
+            var info = new ProcessStartInfo(dotnetExe) { WorkingDirectory = Program.Root, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
             foreach (var argument in arguments) info.ArgumentList.Add(argument);
             try
             {
@@ -136,17 +133,17 @@ internal static class WorkflowProgram
 
         var watch = Stopwatch.StartNew();
         var requirements = Check("requirements", Requirements.Run);
+        var strictdoc = Check("strictdoc", () => Requirements.StrictDocCheck(null));
         var scoreboard = Check("scoreboard", () => Reports.Scoreboard(null));
         var neutrality = Check("neutrality", () => Reports.Neutrality("build/source-neutrality-audit.json", true));
         var roslyn = Check("roslyn", () => RoslynAudit.Run(Program.Root, "build/api-audit.json", Program.Jobs));
         var preflight = Check("preflight", () => Documentation.Preflight("build/docs-preflight.json", false));
         var docs = After("docs", [roslyn], () => Check("docs", () => Documentation.Gate(null)));
         var compare = After("compare", [roslyn, preflight], () => Check("compare", () => Reports.Compare("build/api-audit.json", "build/docs-preflight.json", "build/docs-parity.json")));
-        var pending = new List<Task<Result>> { requirements, scoreboard, neutrality, roslyn, preflight, docs, compare };
-        if (command == "checks")
+        var pending = new List<Task<Result>> { requirements, strictdoc, scoreboard, neutrality, roslyn, preflight, docs, compare };
+        if (command == "checks" && File.Exists(Data.At("tests/BenchForge.Tooling.Tests/BenchForge.Tooling.Tests.csproj")))
         {
-            pending.Add(Python("tracker-tests", "-m", "unittest", "discover", "-s", "tests/requirements", "-v"));
-            pending.Add(Python("documentation-tests", "-m", "unittest", "discover", "-s", "tests/documentation", "-v"));
+            pending.Add(DotnetRun("tooling-tests", "test", "tests/BenchForge.Tooling.Tests/BenchForge.Tooling.Tests.csproj", "-c", configuration, "--verbosity", "minimal"));
         }
         var results = await Task.WhenAll(pending);
         Console.SetOut(originalOut); Console.SetError(originalErr);
@@ -163,7 +160,7 @@ internal static class WorkflowProgram
             ["runtime"] = RuntimeInformation.RuntimeIdentifier,
             ["command"] = command,
             ["stages"] = new JsonArray(results.Select(r => (JsonNode)new JsonObject { ["name"] = r.Name, ["milliseconds"] = r.Milliseconds, ["exit_code"] = r.ExitCode }).ToArray()),
-            ["scheduling"] = "Independent checks and the two focused suites overlap; docs waits for Roslyn, comparison waits for Roslyn and preflight. Stage durations overlap and must not be summed."
+            ["scheduling"] = "Zero-Python compiled C# check host: independent checks overlap; docs waits for Roslyn, comparison waits for Roslyn and preflight."
         };
         Data.Write(Value("--timing", "build/check-workflow-stages.json"), report);
         return results.FirstOrDefault(r => r.ExitCode != 0)?.ExitCode ?? 0;

@@ -51,7 +51,6 @@ $inputs = @(
     Get-ChildItem -LiteralPath (Join-Path $Root 'tools/BenchForge.CheckWorkflow') -File | Where-Object { $_.Extension -in '.cs','.csproj' }
     Get-ChildItem -LiteralPath (Join-Path $Root 'tools/BenchForge.Checks') -File | Where-Object { $_.Extension -eq '.cs' -or $_.Name -eq 'scoreboard.html' }
     Get-Item -LiteralPath (Join-Path $Root 'tools/BenchForge.DocumentationAudit/RoslynAudit.cs')
-    Get-Item -LiteralPath (Join-Path $Root 'scripts/python_ast_inventory.py')
     foreach ($name in @('global.json','Directory.Build.props','Directory.Build.targets','Directory.Packages.props','NuGet.Config')) {
         if (Test-Path -LiteralPath (Join-Path $Root $name)) { Get-Item -LiteralPath (Join-Path $Root $name) }
     }
@@ -72,7 +71,7 @@ try {
 finally { $sha.Dispose() }
 $fingerprintFile = Join-Path $Cache 'source.sha256'
 $dll = Join-Path $Cache 'bin/BenchForge.CheckWorkflow.dll'
-$required = @('BenchForge.CheckWorkflow.dll','BenchForge.CheckWorkflow.deps.json','BenchForge.CheckWorkflow.runtimeconfig.json','Microsoft.CodeAnalysis.dll','Microsoft.CodeAnalysis.CSharp.dll','python_ast_inventory.py')
+$required = @('BenchForge.CheckWorkflow.dll','BenchForge.CheckWorkflow.deps.json','BenchForge.CheckWorkflow.runtimeconfig.json','Microsoft.CodeAnalysis.dll','Microsoft.CodeAnalysis.CSharp.dll')
 $complete = @($required | Where-Object { !(Test-Path -LiteralPath (Join-Path $Cache ('bin/'+$_))) }).Count -eq 0
 $hit = !$Rebuild -and $complete -and (Test-Path -LiteralPath $fingerprintFile) -and ([System.IO.File]::ReadAllText($fingerprintFile) -eq $fingerprint)
 $artifactManifest = Join-Path $Cache 'artifacts.json'

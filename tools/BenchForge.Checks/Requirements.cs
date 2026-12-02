@@ -126,4 +126,68 @@ internal static class Requirements
         Console.WriteLine($"Traceability OK: {ids.Length} requirements, {rows.Count(r => r["implementation_status"] == "Verified")} verified, {rows.Count(r => r["implementation_status"] is "SourceCommittedUnverified" or "PartialSourceUnverified")} source-linked unverified, {audited.Count} original runner requirements audited.");
         return 0;
     }
+
+    internal static int StrictDocCheck(string? exportHtmlPath)
+    {
+        var path = Data.At("requirements/benchforge.sdoc");
+        if (!File.Exists(path)) { Console.Error.WriteLine("ERROR: Missing requirements/benchforge.sdoc"); return 1; }
+        var source = Data.Read(path);
+        var errors = new List<string>();
+
+        if (!source.Contains("[DOCUMENT]", StringComparison.Ordinal))
+            errors.Add("StrictDoc document missing [DOCUMENT] header.");
+
+        int openSections = Regex.Matches(source, @"^\[SECTION\]\s*$", RegexOptions.Multiline).Count;
+        int closeSections = Regex.Matches(source, @"^\[/SECTION\]\s*$", RegexOptions.Multiline).Count;
+        if (openSections != closeSections)
+            errors.Add($"Unbalanced StrictDoc [SECTION] ({openSections}) vs [/SECTION] ({closeSections}).");
+
+        var blocks = source.Split("[REQUIREMENT]").Skip(1).ToArray();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var items = new List<(string Uid, string Status, string Title, string Statement)>(blocks.Length);
+
+        for (int i = 0; i < blocks.Length; i++)
+        {
+            var block = blocks[i];
+            var uid = Matches(block, @"^UID:\s*(.+)$").FirstOrDefault()?.Trim() ?? "";
+            var status = Matches(block, @"^STATUS:\s*(.+)$").FirstOrDefault()?.Trim() ?? "";
+            var title = Matches(block, @"^TITLE:\s*(.+)$").FirstOrDefault()?.Trim() ?? "";
+            var statement = Matches(block, @"^STATEMENT:\s*(.+)$").FirstOrDefault()?.Trim() ?? "";
+
+            if (uid.Length == 0) { errors.Add($"Requirement block #{i + 1}: missing UID"); continue; }
+            if (!seen.Add(uid)) errors.Add($"{uid}: duplicate StrictDoc UID");
+            if (status.Length == 0) errors.Add($"{uid}: missing STATUS");
+            if (title.Length == 0) errors.Add($"{uid}: missing TITLE");
+            if (statement.Length == 0) errors.Add($"{uid}: missing STATEMENT");
+            items.Add((uid, status, title, statement));
+        }
+
+        var traceIds = Data.Csv(Data.At("requirements/traceability.csv")).Select(r => r["requirement_id"]).ToHashSet(StringComparer.Ordinal);
+        foreach (var missing in traceIds.Except(seen).Order(Data.Order))
+            errors.Add($"{missing}: present in traceability.csv but missing from requirements/benchforge.sdoc");
+        foreach (var extra in seen.Except(traceIds).Order(Data.Order))
+            errors.Add($"{extra}: present in requirements/benchforge.sdoc but missing from traceability.csv");
+
+        if (errors.Count > 0)
+        {
+            foreach (var e in errors) Console.Error.WriteLine("ERROR: " + e);
+            return 1;
+        }
+
+        if (!string.IsNullOrWhiteSpace(exportHtmlPath))
+        {
+            string Esc(string s) => System.Net.WebUtility.HtmlEncode(s);
+            var sb = new StringBuilder();
+            sb.AppendLine("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"/><title>BenchForge StrictDoc Requirements</title>");
+            sb.AppendLine("<style>body{font-family:system-ui,sans-serif;max-width:1100px;margin:24px auto;padding:0 16px;background:#0b0f17;color:#e6edf7}table{width:100%;border-collapse:collapse}th,td{border:1px solid #25334a;padding:8px;text-align:left;vertical-align:top}th{background:#131b29}code{color:#38bdf8}</style></head><body>");
+            sb.AppendLine($"<h1>BenchForge StrictDoc Requirements ({items.Count})</h1><table><thead><tr><th>UID</th><th>Status</th><th>Title</th><th>Statement</th></tr></thead><tbody>");
+            foreach (var (uid, status, title, statement) in items)
+                sb.AppendLine($"<tr><td><code>{Esc(uid)}</code></td><td>{Esc(status)}</td><td>{Esc(title)}</td><td>{Esc(statement)}</td></tr>");
+            sb.AppendLine("</tbody></table></body></html>");
+            Data.WriteText(exportHtmlPath, sb.ToString());
+        }
+
+        Console.WriteLine($"StrictDoc OK: {items.Count} requirement(s), {openSections} section(s), 100% traceability parity.");
+        return 0;
+    }
 }

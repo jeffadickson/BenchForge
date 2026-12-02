@@ -682,6 +682,7 @@ public sealed class StatefulMockSpectrumAnalyzer : IBenchSpectrumAnalyzer, IBenc
         using (_gate.EnterScope()) { if (Consume() is { } e) return Task.FromResult(BenchResult<Frequency>.Fail(e)); return Task.FromResult(BenchResult<Frequency>.Ok(Frequency.FromHertz(_centerHz))); }
     }
     /// <summary>Inspect configured frequency span and resolution bandwidth.</summary>
+    /// <returns>Tuple of configured frequency span and resolution bandwidth.</returns>
     public (Frequency Span, Frequency Rbw) GetSettings() { using (_gate.EnterScope()) return (Frequency.FromHertz(_spanHz), Frequency.FromHertz(_rbwHz)); }
     private BenchError? Consume() { var e = _nextFault; _nextFault = null; return e; }
 }
@@ -852,6 +853,7 @@ public sealed class StatefulMockLcrMeter : IBenchLcrMeter, IBenchMockControl
         using (_gate.EnterScope()) { if (Consume() is { } e) return Task.FromResult(BenchResult<ElectricResistance>.Fail(e)); return Task.FromResult(BenchResult<ElectricResistance>.Ok(ElectricResistance.FromOhms(_resistanceOhms))); }
     }
     /// <summary>Inspect configured LCR stimulus frequency and voltage.</summary>
+    /// <returns>Tuple of configured stimulus frequency and excitation voltage.</returns>
     public (Frequency Frequency, ElectricPotential Voltage) GetStimulus() { using (_gate.EnterScope()) return (Frequency.FromHertz(_testFreqHz), ElectricPotential.FromVolts(_testVoltageVolts)); }
     private BenchError? Consume() { var e = _nextFault; _nextFault = null; return e; }
 }

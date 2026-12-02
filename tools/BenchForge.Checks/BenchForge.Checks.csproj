@@ -7,6 +7,5 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="scoreboard.html" />
-    <Content Include="../../scripts/python_ast_inventory.py" Link="python_ast_inventory.py" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
