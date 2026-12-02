@@ -8,6 +8,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/BenchForge/BenchForge.csproj" />
+    <ProjectReference Include="../../src/BenchForge.Cameo/BenchForge.Cameo.csproj" />
     <ProjectReference Include="../../src/BenchForge.Procedures/BenchForge.Procedures.csproj" />
+    <ProjectReference Include="../../src/BenchForge.UI/BenchForge.UI.csproj" />
   </ItemGroup>
 </Project>

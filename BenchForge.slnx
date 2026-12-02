@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/BenchForge/BenchForge.csproj" />
     <Project Path="src/BenchForge.Artifacts.Sqlite/BenchForge.Artifacts.Sqlite.csproj" />
+    <Project Path="src/BenchForge.Cameo/BenchForge.Cameo.csproj" />
     <Project Path="src/BenchForge.Experiments/BenchForge.Experiments.csproj" />
     <Project Path="src/BenchForge.Host.Client/BenchForge.Host.Client.csproj" />
     <Project Path="src/BenchForge.Host.Contracts/BenchForge.Host.Contracts.csproj" />
@@ -11,17 +12,20 @@
     <Project Path="src/BenchForge.Plotting.ScottPlot/BenchForge.Plotting.ScottPlot.csproj" />
     <Project Path="src/BenchForge.Procedures/BenchForge.Procedures.csproj" />
     <Project Path="src/BenchForge.TimeSeries.Sqlite/BenchForge.TimeSeries.Sqlite.csproj" />
+    <Project Path="src/BenchForge.UI/BenchForge.UI.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/BenchForge.Acceptance.Tests/BenchForge.Acceptance.Tests.csproj" />
     <Project Path="tests/BenchForge.Artifacts.Tests/BenchForge.Artifacts.Tests.csproj" />
     <Project Path="tests/BenchForge.Browser.Tests/BenchForge.Browser.Tests.csproj" />
+    <Project Path="tests/BenchForge.Cameo.Tests/BenchForge.Cameo.Tests.csproj" />
     <Project Path="tests/BenchForge.Experiments.Tests/BenchForge.Experiments.Tests.csproj" />
     <Project Path="tests/BenchForge.Host.Tests/BenchForge.Host.Tests.csproj" />
     <Project Path="tests/BenchForge.Ivi.Official.Tests/BenchForge.Ivi.Official.Tests.csproj" />
     <Project Path="tests/BenchForge.Procedures.Tests/BenchForge.Procedures.Tests.csproj" />
     <Project Path="tests/BenchForge.Tests/BenchForge.Tests.csproj" />
     <Project Path="tests/BenchForge.TimeSeries.Sqlite.Tests/BenchForge.TimeSeries.Sqlite.Tests.csproj" />
+    <Project Path="tests/BenchForge.UI.Tests/BenchForge.UI.Tests.csproj" />
     <Project Path="tests/UnitsNet.Plotting.Tests/UnitsNet.Plotting.Tests.csproj" />
   </Folder>
   <Folder Name="/tools/">

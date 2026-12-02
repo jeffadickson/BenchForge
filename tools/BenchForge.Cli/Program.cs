@@ -1,18 +1,21 @@
 using System.Text.Json;
+using BenchForge.Cameo;
 using BenchForge.Client;
 using BenchForge.Flight;
 using BenchForge.Oscilloscopes;
+using BenchForge.Outcomes;
+using BenchForge.UI;
 using UnitsNet;
 
 namespace BenchForge.Cli;
 
 /// <summary>
-/// Command-line runner for Cameo/SysML declarative benches, Flight Acceptance HTML report generation,
-/// Brotli flight-recorder trace capture, and safety-bounded MCP (Model Context Protocol) agent hosting.
+/// Command-line runner for Cameo (<c>.cameo</c> and <c>.cameo.json</c>) benches, live Web Front Panel hosting,
+/// Flight Acceptance HTML report generation, Brotli flight-recorder trace capture, and safety-bounded MCP hosting.
 /// </summary>
 public static class Program
 {
-    /// <summary>CLI entry point supporting <c>run-cameo</c>, <c>describe-cameo</c>, <c>export-cameo-defaults</c>, <c>mcp-manifest</c>, and <c>mcp-serve</c>.</summary>
+    /// <summary>CLI entry point supporting <c>run-cameo</c>, <c>describe-cameo</c>, <c>ui</c>, <c>export-cameo-defaults</c>, <c>mcp-manifest</c>, and <c>mcp-serve</c>.</summary>
     /// <param name="args">Command-line arguments.</param>
     /// <returns>Zero on success; non-zero on invalid arguments or failed validation.</returns>
     public static async Task<int> Main(string[] args)
@@ -30,6 +33,8 @@ public static class Program
                 return await DescribeCameoAsync(args).ConfigureAwait(false);
             case "run-cameo":
                 return await RunCameoAsync(args).ConfigureAwait(false);
+            case "ui":
+                return await RunFrontPanelUiAsync(args).ConfigureAwait(false);
             case "export-cameo-defaults":
                 return await ExportCameoDefaultsAsync(args).ConfigureAwait(false);
             case "mcp-manifest":
@@ -46,16 +51,27 @@ public static class Program
         }
     }
 
+    private static async Task<BenchResult<BenchSession>> LoadBenchAsync(string pathOrDefault)
+    {
+        if (string.Equals(pathOrDefault, "default", StringComparison.OrdinalIgnoreCase))
+            return CameoScriptBenchLoader.BuildDefaultCameoBench();
+        if (!File.Exists(pathOrDefault))
+            return BenchResult<BenchSession>.Fail(BenchError.Validation("BF-CLI-FILE", $"Bench file not found: '{pathOrDefault}'."));
+        if (pathOrDefault.EndsWith(".cameo", StringComparison.OrdinalIgnoreCase))
+            return CameoScriptBenchLoader.BuildBenchFromFile(pathOrDefault);
+        string json = await File.ReadAllTextAsync(pathOrDefault).ConfigureAwait(false);
+        return DeclarativeBenchLoader.BuildBenchFromCameoJson(json);
+    }
+
     private static async Task<int> DescribeCameoAsync(string[] args)
     {
-        if (args.Length < 2 || !File.Exists(args[1]))
+        if (args.Length < 2)
         {
-            Console.Error.WriteLine("Usage: benchforge describe-cameo <manifest.cameo.json>");
+            Console.Error.WriteLine("Usage: benchforge describe-cameo <script.cameo | manifest.cameo.json | default>");
             return 2;
         }
 
-        string json = await File.ReadAllTextAsync(args[1]).ConfigureAwait(false);
-        var res = DeclarativeBenchLoader.BuildBenchFromCameoJson(json);
+        var res = await LoadBenchAsync(args[1]).ConfigureAwait(false);
         if (res.IsFailure)
         {
             Console.Error.WriteLine($"ERROR [{res.Error.Code}]: {res.Error.Message}");
@@ -69,9 +85,9 @@ public static class Program
 
     private static async Task<int> RunCameoAsync(string[] args)
     {
-        if (args.Length < 2 || !File.Exists(args[1]))
+        if (args.Length < 2)
         {
-            Console.Error.WriteLine("Usage: benchforge run-cameo <manifest.cameo.json> [--report <report.html>] [--trace <trace.bftrace.br>] [--uut <serial>]");
+            Console.Error.WriteLine("Usage: benchforge run-cameo <script.cameo | manifest.cameo.json | default> [--report <report.html>] [--trace <trace.bftrace.br>] [--uut <serial>]");
             return 2;
         }
 
@@ -80,8 +96,7 @@ public static class Program
         string? tracePath = GetOption(args, "--trace");
         string uutSerial = GetOption(args, "--uut") ?? "FLIGHT-UUT-001";
 
-        string json = await File.ReadAllTextAsync(manifestPath).ConfigureAwait(false);
-        var benchRes = DeclarativeBenchLoader.BuildBenchFromCameoJson(json);
+        var benchRes = await LoadBenchAsync(manifestPath).ConfigureAwait(false);
         if (benchRes.IsFailure)
         {
             Console.Error.WriteLine($"ERROR [{benchRes.Error.Code}]: {benchRes.Error.Message}");
@@ -179,15 +194,40 @@ public static class Program
         return evidence.OverallPassed ? 0 : 1;
     }
 
+    private static async Task<int> RunFrontPanelUiAsync(string[] args)
+    {
+        string target = args.Length >= 2 && !args[1].StartsWith("--", StringComparison.Ordinal) ? args[1] : "default";
+        int port = int.TryParse(GetOption(args, "--port"), out int parsedPort) ? parsedPort : 5055;
+        string host = GetOption(args, "--host") ?? "127.0.0.1";
+        string? token = GetOption(args, "--token");
+
+        var benchRes = await LoadBenchAsync(target).ConfigureAwait(false);
+        if (benchRes.IsFailure)
+        {
+            Console.Error.WriteLine($"ERROR [{benchRes.Error.Code}]: {benchRes.Error.Message}");
+            return 1;
+        }
+
+        await using var bench = benchRes.Value;
+        await using var ui = await bench.StartFrontPanelAsync(port, host, token).ConfigureAwait(false);
+        Console.WriteLine($"BenchForge Live Front Panel running for '{bench.BenchName}' ({bench.Describe().Count} roles) at {ui.BaseUri}");
+        Console.WriteLine("Press Ctrl+C to stop.");
+
+        using var cts = new CancellationTokenSource();
+        Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
+        try { await Task.Delay(Timeout.Infinite, cts.Token).ConfigureAwait(false); }
+        catch (OperationCanceledException) { }
+        return 0;
+    }
+
     private static async Task<int> ServeMcpAsync(string[] args)
     {
-        if (args.Length < 2 || !File.Exists(args[1]))
+        if (args.Length < 2)
         {
-            Console.Error.WriteLine("Usage: benchforge mcp-serve <manifest.cameo.json>");
+            Console.Error.WriteLine("Usage: benchforge mcp-serve <script.cameo | manifest.cameo.json | default>");
             return 2;
         }
-        string json = await File.ReadAllTextAsync(args[1]).ConfigureAwait(false);
-        var benchRes = DeclarativeBenchLoader.BuildBenchFromCameoJson(json);
+        var benchRes = await LoadBenchAsync(args[1]).ConfigureAwait(false);
         if (benchRes.IsFailure)
         {
             Console.Error.WriteLine($"ERROR [{benchRes.Error.Code}]: {benchRes.Error.Message}");
@@ -231,10 +271,11 @@ public static class Program
     private static void PrintUsage()
     {
         Console.Error.WriteLine("BenchForge CLI (.NET 11)");
-        Console.Error.WriteLine("  describe-cameo <manifest.cameo.json>");
-        Console.Error.WriteLine("  run-cameo <manifest.cameo.json> [--report <out.html>] [--trace <out.bftrace.br>] [--uut <serial>]");
+        Console.Error.WriteLine("  describe-cameo <script.cameo | manifest.cameo.json | default>");
+        Console.Error.WriteLine("  run-cameo <script.cameo | manifest.cameo.json | default> [--report <out.html>] [--trace <out.bftrace.br>] [--uut <serial>]");
+        Console.Error.WriteLine("  ui [script.cameo | manifest.cameo.json | default] [--port 5055] [--host 127.0.0.1] [--token <secret>]");
         Console.Error.WriteLine("  export-cameo-defaults [--name <benchName>] [--no-twin] [--out <file.cameo.json>]");
         Console.Error.WriteLine("  mcp-manifest");
-        Console.Error.WriteLine("  mcp-serve <manifest.cameo.json>");
+        Console.Error.WriteLine("  mcp-serve <script.cameo | manifest.cameo.json | default>");
     }
 }

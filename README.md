@@ -1,10 +1,76 @@
 # BenchForge
 
-**Real tests. Imaginary instruments.**
+**Safe, unit-checked .NET 11 lab automation & deterministic instrument mocks.**
 
-BenchForge is an experimental .NET library for testing automated instrument-control applications without physical laboratory hardware.
+BenchForge replaces fragile VISA/SCPI scripts and LabVIEW racks with one clean C# front door (`Bench` / `BenchSession`), **81 built-in clean-room SCPI driver/mock pairs**, unbypassable fail-safe hard ceilings (`InstrumentHardLimits`), real **`Cameo-script`** (`.cameo`) unit-typed mocks with simulation time, and a zero-install live **Web Front Panel** (`BenchForge.UI`).
 
-## Initial scope
+## Start Here (10-Line Lab Automation Front Door)
+
+### 1. Control real instruments (or 1-line mocks) in C# with unbypassable hard limits
+
+```csharp
+using BenchForge.Client;
+using BenchForge.Flight;
+using BenchForge.UI;
+using UnitsNet;
+
+await using var bench = Bench.Create("eps-bench")
+    .AddModel("eps_psu", "KeysightN6705C", "mock")      // Swap "mock" -> "tcp://10.0.0.12:5025" for hardware!
+    .AddModel("bus_dmm", "Keysight34461A", "mock")
+    .WithHardLimits("eps_psu", new InstrumentHardLimits(
+        MaxVoltage: ElectricPotential.FromVolts(28.0),
+        MaxCurrent: ElectricCurrent.FromAmperes(4.0),
+        MaxPower: Power.FromWatts(120m),
+        AutoSafeOnViolation: true))
+    .Build();
+
+// Optional: pop up a zero-install live Web Front Panel (E-STOP, gauges, waveforms, limits)
+await using var ui = await bench.StartFrontPanelAsync(port: 5055);
+
+await bench.PowerSupply("eps_psu").SetCurrentLimitAsync(ElectricCurrent.FromAmperes(3.0));
+await bench.PowerSupply("eps_psu").SetVoltageAsync(ElectricPotential.FromVolts(28.0));
+await bench.PowerSupply("eps_psu").SetOutputEnabledAsync(true);
+var v = (await bench.Dmm("bus_dmm").MeasureDcVoltageAsync()).GetValueOrThrow();
+```
+
+### 2. Author unit-safe, time-aware default mocks in `Cameo-script` (`.cameo`)
+
+```cameo
+// examples/cameo/default_mocks.cameo (powered by external/cameo-script + SharpUnits)
+bench.name("eps-bench")
+bench.sim_clock("Manual", 100.0)
+bench.hard_limit("psu", max_v = 28.0V, max_i = 4.0A, max_p = 120.0W, auto_safe = true)
+
+fn eps_load(v: SharpUnits.Quantity, t_s: number) -> SharpUnits.Quantity {
+    return (v / 14.0Ohm).in_unit("A") + 250mA
+}
+bench.mock_psu("psu", load_r = 14.0Ohm, default_i = 500mA, load_fn = eps_load)
+bench.mock_interlock("interlock", timeout = 30s)
+```
+
+```csharp
+// Load directly into the exact same BenchSession:
+await using var bench = BenchForge.Cameo.CameoScriptBenchLoader
+    .BuildBenchFromFile("examples/cameo/default_mocks.cameo")
+    .GetValueOrThrow();
+```
+
+### 3. Opt-in Power Modules (all preserved without cluttering the front door)
+
+| Module | Purpose |
+| --- | --- |
+| `src/BenchForge` | Streamlined `Bench` front door, 16 `IBench*` interfaces, 81 clean-room SCPI drivers/mocks, `ScpiTcpSession`, `InstrumentHardLimits`, `AdjustableSimulationClock`, `DigitalTwinPlant`, `FlightRecorder`, HTML Acceptance Reports, `BenchMcpServer` |
+| `src/BenchForge.Cameo` | Real `Cameo-script` (`.cameo`) hermetic mock & bench host with native `SharpUnits` literals and simulation-time callbacks |
+| `src/BenchForge.UI` | Headless C# `BenchFrontPanelController` ViewModels + embedded zero-install live Web Front Panel (`bench.StartFrontPanelAsync()`) |
+| `src/BenchForge.Ivi.Official` | All 9 official `IviFoundation.Driver.*` 2.1.0 railroad adapters |
+| `src/BenchForge.Host.Server` / `Client` | Private-lab network instrument host with RBAC, leases, fencing, `/api/v2/*` limits, and hash-chained audit logs |
+| `src/BenchForge.Procedures` | Optional `StarLark-cs` mock procedure runtime |
+| `src/BenchForge.Experiments` | DI experiment composition, `VirtualBenchGraph`, and `AutoMockRuleFiles` |
+| `tools/BenchForge.Cli` | `run-cameo`, `describe-cameo`, `ui`, `export-cameo-defaults`, `mcp-serve` |
+
+---
+
+## Original project background
 
 - VISA-like query/write session abstraction
 - Stateful SCPI simulators for a Keysight 33500-family function generator and 34461A-style digital multimeter
@@ -12,7 +78,7 @@ BenchForge is an experimental .NET library for testing automated instrument-cont
 - Unit tests using xUnit
 - Hardware-independent tests and deliberate protocol-failure injection
 
-This is an early prototype, **not** a certified, hardware-accurate emulation of these models. Commands are a deliberately small supported subset; validate against instrument manuals before using on real equipment.
+This library includes simulated and hardware-unvalidated SCPI profiles; validate against instrument manuals before energizing real flight equipment.
 
 ## Quick start
 

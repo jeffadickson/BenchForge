@@ -1,0 +1,55 @@
+// BenchForge canonical default mocks authored in Cameo 1.0 with native SharpUnits literals.
+bench.name("benchforge-cameo-default-mocks")
+bench.sim_clock("Manual", 100.0)
+
+// Time-aware spacecraft EPS bus load model (Ohm's law + quiescent current)
+fn eps_bus_load(v: SharpUnits.Quantity, t_s: number) -> SharpUnits.Quantity {
+    let load_i = (v / 14.0Ohm).in_unit("A")
+    if v.in_unit("V").value > 3.0 {
+        return load_i + 250mA
+    }
+    return load_i
+}
+
+// First-order thermal chamber step model driven by BenchSession.AdvanceSimulationTime
+fn tvac_step(setpoint_c: number, current_c: number, dt_s: number) -> number {
+    let alpha = 1.0 - math.exp(-dt_s / 60.0)
+    return current_c + (setpoint_c - current_c) * alpha
+}
+
+bench.mock_psu("psu", load_r = 14.0Ohm, default_i = 500mA, load_fn = eps_bus_load)
+bench.hard_limit("psu", min_v = 0.0V, max_v = 32.0V, max_i = 5.0A, max_p = 150.0W, auto_safe = true, note = "Default Cameo PSU ceiling")
+
+bench.mock_smu("smu", load_r = 10.0Ohm, default_i = 100mA)
+bench.hard_limit("smu", min_v = 0.0V, max_v = 28.0V, max_i = 2.0A, max_p = 40.0W, auto_safe = true, note = "Default Cameo SMU ceiling")
+
+bench.mock_dmm("dmm", v = 28.0V, r = 100.0Ohm)
+
+bench.mock_thermal("thermal", init_t = units.point(25.0, "degC"), step_fn = tvac_step)
+bench.hard_limit("thermal", min_t = units.point(-55.0, "degC"), max_t = units.point(125.0, "degC"), note = "Default Cameo TVAC envelope")
+
+bench.mock_fgen("fgen")
+bench.hard_limit("fgen", min_f = 1.0Hz, max_f = 25.0MHz, max_v = 10.0V, note = "Default Cameo FGEN ceiling")
+
+bench.mock_scope("scope", dc_offset = 3.3V, ripple = 8.0mV)
+bench.mock_switch("switch")
+
+bench.mock_eload("eload", source_v = 28.0V)
+bench.hard_limit("eload", max_i = 10.0A, min_r = 1.0Ohm, max_p = 250.0W, note = "Default Cameo ELoad ceiling")
+
+bench.mock_rf_siggen("rf_siggen")
+bench.hard_limit("rf_siggen", min_f = 100.0MHz, max_f = 6.0GHz, max_p = bench.dbm(10.0), note = "Default Cameo RF SigGen ceiling")
+
+bench.mock_spec_an("spec_an")
+bench.mock_rf_pwrmeter("rf_pwrmeter", power = bench.dbm(0.0))
+bench.mock_counter("counter", freq = 10.0MHz)
+
+bench.mock_lcr("lcr", cap = 1.0uF, esr = 50mOhm)
+bench.hard_limit("lcr", min_f = 20.0Hz, max_f = 2.0MHz, note = "Default Cameo LCR frequency envelope")
+
+bench.mock_vna("vna")
+bench.hard_limit("vna", min_f = 100.0MHz, max_f = 8.5GHz, max_p = bench.dbm(0.0), note = "Default Cameo VNA ceiling")
+
+bench.mock_daq("daq", channels = 8)
+bench.mock_dio("dio")
+bench.mock_interlock("interlock", timeout = 30s)
