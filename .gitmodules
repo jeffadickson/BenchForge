@@ -4,3 +4,9 @@
 [submodule "external/cameo-script"]
 	path = external/cameo-script
 	url = https://github.com/jeffadickson/Cameo-script.git
+[submodule "external/railwayforge"]
+	path = external/railwayforge
+	url = https://github.com/jeffadickson/RailwayForge.git
+[submodule "external/logforge"]
+	path = external/logforge
+	url = https://github.com/jeffadickson/LogForge.git

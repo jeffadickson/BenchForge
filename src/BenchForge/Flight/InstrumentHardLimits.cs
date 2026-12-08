@@ -816,7 +816,7 @@ public static class InstrumentHardLimitWrapper
         CancellationToken cancellationToken)
     {
         if (limits.AutoSafeOnViolation)
-            await inner.SafeStateAsync(cancellationToken).ConfigureAwait(false);
+            _ = await inner.SafeStateAsync(cancellationToken).ConfigureAwait(false);
         return failure;
     }
 }

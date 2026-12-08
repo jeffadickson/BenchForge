@@ -20,7 +20,9 @@ public sealed class BenchSession : IAsyncDisposable
     private readonly FlightRecorder _recorder;
     private readonly DigitalTwinPlant? _digitalTwin;
     private readonly List<FlightTestStepRecord> _steps = new();
+    private readonly List<IAsyncDisposable> _ownedDisposables = new();
     private readonly Lock _stepGate = new();
+    private readonly Lock _disposableGate = new();
     private readonly DateTimeOffset _startedUtc = DateTimeOffset.UtcNow;
     private readonly TimeProvider _clock;
     private bool _disposed;
@@ -523,13 +525,40 @@ public sealed class BenchSession : IAsyncDisposable
         return firstError is null ? BenchResult.Ok() : BenchResult.Fail(firstError);
     }
 
-    /// <summary>Transition all instruments to safe state upon session disposal.</summary>
-    /// <returns>Completion of safe shutdown.</returns>
+    /// <summary>
+    /// Register an <see cref="IAsyncDisposable"/> resource (such as an attached observability sink or transport)
+    /// to be disposed automatically when this <see cref="BenchSession"/> disposes after instruments enter safe state.
+    /// </summary>
+    /// <param name="resource">Owned async-disposable resource.</param>
+    public void RegisterOwnedDisposable(IAsyncDisposable resource)
+    {
+        ArgumentNullException.ThrowIfNull(resource);
+        using (_disposableGate.EnterScope())
+        {
+            if (!_disposed)
+                _ownedDisposables.Add(resource);
+        }
+    }
+
+    /// <summary>Transition all instruments to safe state and dispose attached session resources upon disposal.</summary>
+    /// <returns>Completion of safe shutdown and resource disposal.</returns>
     public async ValueTask DisposeAsync()
     {
-        if (_disposed) return;
-        _disposed = true;
-        await EmergencySafeAllAsync(CancellationToken.None).ConfigureAwait(false);
+        IAsyncDisposable[] toDispose;
+        using (_disposableGate.EnterScope())
+        {
+            if (_disposed) return;
+            _disposed = true;
+            toDispose = _ownedDisposables.ToArray();
+            _ownedDisposables.Clear();
+        }
+
+        _ = await EmergencySafeAllAsync(CancellationToken.None).ConfigureAwait(false);
+        for (int i = toDispose.Length - 1; i >= 0; i--)
+        {
+            try { await toDispose[i].DisposeAsync().ConfigureAwait(false); }
+            catch { }
+        }
     }
 
     private BenchResult<T> Resolve<T>(string role, string expectedKind) where T : class

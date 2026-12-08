@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\BenchForge\BenchForge.csproj" />
+    <ProjectReference Include="..\..\external\logforge\src\LogForge.Core\LogForge.Core.csproj" />
+    <ProjectReference Include="..\..\external\logforge\src\LogForge.StaticLogger\LogForge.StaticLogger.csproj" />
+    <ProjectReference Include="..\..\external\logforge\src\LogForge.SharpUnits\LogForge.SharpUnits.csproj" />
+    <ProjectReference Include="..\..\external\logforge\src\LogForge.Host\LogForge.Host.csproj" />
+  </ItemGroup>
+</Project>

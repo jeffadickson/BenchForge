@@ -4,4 +4,10 @@
     <!-- Preserve missing-comment warnings while the explicit audit backlog is closed. -->
     <WarningsNotAsErrors>$(WarningsNotAsErrors);CS1591</WarningsNotAsErrors>
   </PropertyGroup>
+  <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)external/railwayforge/src/RailwayForge.Analyzers/RailwayForge.Analyzers.csproj') and '$(MSBuildProjectName)' != 'RailwayForge.Analyzers'">
+    <ProjectReference Include="$(MSBuildThisFileDirectory)external/railwayforge/src/RailwayForge.Analyzers/RailwayForge.Analyzers.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false"
+                      PrivateAssets="all" />
+  </ItemGroup>
 </Project>

@@ -1,4 +1,7 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using BenchForge.Contracts;
+using RailwayForge;
 
 namespace BenchForge.Outcomes;
 
@@ -83,7 +86,8 @@ public enum PhysicalStateConfidence
 }
 
 /// <summary>
-/// Immutable, JSON-serializable structured error passed along the failure track of <see cref="BenchResult{T}"/>.
+/// Immutable, JSON-serializable structured error passed along the failure track of <see cref="BenchResult{T}"/>
+/// and implementing <see cref="IForgeError"/> for RailwayForge interoperability.
 /// Designed for both human flight-test engineers and automated AI agents.
 /// </summary>
 /// <param name="Code">Stable machine-readable error code (for example, <c>BF-ENVELOPE-VOLT</c>).</param>
@@ -104,7 +108,7 @@ public sealed record BenchError(
     PhysicalStateConfidence Confidence = PhysicalStateConfidence.Unchanged,
     bool IsRetryable = false,
     bool RequiresRecovery = false,
-    string? Remedy = null)
+    string? Remedy = null) : IForgeError
 {
     /// <summary>Create a validation error guaranteed to leave physical state unchanged.</summary>
     /// <param name="code">Stable validation error code.</param>
@@ -185,35 +189,169 @@ public sealed class BenchOperationException : InvalidOperationException
     public BenchError Error { get; }
 }
 
-/// <summary>Railroad-oriented outcome for operations that produce no return payload.</summary>
-public readonly record struct BenchResult
+/// <summary>
+/// Railroad-oriented zero-boxing C# 15 <c>[Union]</c> outcome for operations that produce no return payload,
+/// compatible with <see cref="Result{TError}"/> in <c>RailwayForge</c>.
+/// </summary>
+[Union]
+public readonly struct BenchResult : IUnion, IEquatable<BenchResult>
 {
+    private const byte UninitializedState = 0;
+    private const byte OkState = 1;
+    private const byte ErrorState = 2;
+
+    private readonly byte _state;
     private readonly BenchError? _error;
 
-    private BenchResult(bool isSuccess, BenchError? error)
+    /// <summary>Create a successful void <see cref="BenchResult"/> carrying <see cref="Unit"/>.</summary>
+    /// <param name="_">Unit marker.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public BenchResult(Unit _)
     {
-        IsSuccess = isSuccess;
-        _error = error;
+        _state = OkState;
+        _error = null;
+    }
+
+    /// <summary>Create a failed <see cref="BenchResult"/> carrying <paramref name="error"/>.</summary>
+    /// <param name="error">Structured error describing the failure.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public BenchResult(BenchError error)
+    {
+        _state = ErrorState;
+        _error = error ?? throw new ArgumentNullException(nameof(error));
+    }
+
+    /// <summary>True when this union was initialized (either succeeded or failed); false for <c>default(BenchResult)</c>.</summary>
+    public bool HasValue
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => _state != UninitializedState;
+    }
+
+    /// <summary>True when the struct was constructed via <c>default</c> or parameterless <c>new()</c>.</summary>
+    public bool IsUninitialized
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => _state == UninitializedState;
     }
 
     /// <summary>True when the operation succeeded.</summary>
-    public bool IsSuccess { get; }
+    public bool IsSuccess
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => _state == OkState;
+    }
 
-    /// <summary>True when the operation failed and carries a structured <see cref="BenchError"/>.</summary>
-    public bool IsFailure => !IsSuccess;
+    /// <summary>True when the operation did not succeed and either carries an error or is uninitialized.</summary>
+    public bool IsFailure
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => !IsSuccess;
+    }
 
-    /// <summary>Structured error when <see cref="IsFailure"/> is true; throws when accessed on a success result.</summary>
+    /// <summary>Structured error when failed; throws <see cref="InvalidOperationException"/> when accessed on success or uninitialized <c>default</c>.</summary>
     public BenchError Error => _error ?? throw new InvalidOperationException("Cannot access Error on a successful BenchResult.");
+
+    /// <summary>Boxed union payload for C# 15 <c>IUnion</c> protocol compatibility; prefer <see cref="TryGetValue(out Unit)"/> or <see cref="TryGetValue(out BenchError)"/> to avoid boxing.</summary>
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+    public object? Value => _state switch
+    {
+        OkState => Unit.Value,
+        ErrorState => _error,
+        _ => null,
+    };
 
     /// <summary>Create a successful void result.</summary>
     /// <returns>Successful <see cref="BenchResult"/>.</returns>
-    public static BenchResult Ok() => new(true, null);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static BenchResult Ok() => new(Unit.Value);
 
     /// <summary>Create a failed void result carrying <paramref name="error"/>.</summary>
     /// <param name="error">Structured error describing the failure.</param>
     /// <returns>Failed <see cref="BenchResult"/>.</returns>
-    public static BenchResult Fail(BenchError error) =>
-        new(false, error ?? throw new ArgumentNullException(nameof(error)));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static BenchResult Fail(BenchError error) => new(error);
+
+    /// <summary>Zero-boxing pattern-matching accessor for <see cref="Unit"/>.</summary>
+    /// <param name="value">Receives <see cref="Unit.Value"/> when succeeded.</param>
+    /// <returns>True when the operation succeeded.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool TryGetValue(out Unit value)
+    {
+        value = Unit.Value;
+        return _state == OkState;
+    }
+
+    /// <summary>Zero-boxing pattern-matching accessor for <see cref="BenchError"/>.</summary>
+    /// <param name="error">Receives the failure error when failed.</param>
+    /// <returns>True when the operation failed with an error.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool TryGetValue([MaybeNullWhen(false)] out BenchError error)
+    {
+        if (_state == ErrorState && _error is not null)
+        {
+            error = _error;
+            return true;
+        }
+        error = default!;
+        return false;
+    }
+
+    /// <summary>Extract either <see cref="Unit"/> or the structured <see cref="BenchError"/> without boxing.</summary>
+    /// <param name="value">Receives <see cref="Unit.Value"/> on success.</param>
+    /// <param name="error">Receives the structured error on failure.</param>
+    /// <returns>True when the operation succeeded; false when it failed with an error.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool TryGetValue(out Unit value, [MaybeNullWhen(true)] out BenchError error)
+    {
+        if (_state == OkState)
+        {
+            value = Unit.Value;
+            error = default!;
+            return true;
+        }
+        if (_state == ErrorState && _error is not null)
+        {
+            value = default;
+            error = _error;
+            return false;
+        }
+        throw new InvalidOperationException("Uninitialized default(BenchResult). Construct results from Ok() or Fail(error).");
+    }
+
+    /// <summary>Convert this <see cref="BenchResult"/> to a <c>RailwayForge</c> <see cref="Result{TError}"/>.</summary>
+    /// <returns>Equivalent <see cref="Result{TError}"/> preserving <see cref="BenchError"/>.</returns>
+    public Result<BenchError> ToRailway() => _state switch
+    {
+        OkState => new Result<BenchError>(Unit.Value),
+        ErrorState => new Result<BenchError>(_error!),
+        _ => throw new InvalidOperationException("Cannot convert uninitialized default(BenchResult) to Result<BenchError>.")
+    };
+
+    /// <summary>Convert a <c>RailwayForge</c> <see cref="Result{TError}"/> into a <see cref="BenchResult"/>.</summary>
+    /// <param name="result">RailwayForge void result carrying a <see cref="BenchError"/>.</param>
+    /// <returns>Equivalent <see cref="BenchResult"/>.</returns>
+    public static BenchResult FromRailway(Result<BenchError> result)
+    {
+        if (result.TryGetValue(out _, out var error))
+            return Ok();
+        return Fail(error);
+    }
+
+    /// <summary>Implicitly convert a <see cref="BenchResult"/> to a <c>RailwayForge</c> <see cref="Result{TError}"/>.</summary>
+    /// <param name="result">Source <see cref="BenchResult"/>.</param>
+    /// <returns>Equivalent <see cref="Result{TError}"/>.</returns>
+    public static implicit operator Result<BenchError>(BenchResult result) => result.ToRailway();
+
+    /// <summary>Implicitly convert a <c>RailwayForge</c> <see cref="Result{TError}"/> to a <see cref="BenchResult"/>.</summary>
+    /// <param name="result">Source <see cref="Result{TError}"/>.</param>
+    /// <returns>Equivalent <see cref="BenchResult"/>.</returns>
+    public static implicit operator BenchResult(Result<BenchError> result) => FromRailway(result);
+
+    /// <summary>Implicitly wrap a <see cref="BenchError"/> as a failed <see cref="BenchResult"/>.</summary>
+    /// <param name="error">Structured error.</param>
+    /// <returns>Failed <see cref="BenchResult"/>.</returns>
+    public static implicit operator BenchResult(BenchError error) => Fail(error);
 
     /// <summary>Continue on the success track into an async value-producing step, short-circuiting on failure.</summary>
     /// <typeparam name="TNext">Output value type of the next step.</typeparam>
@@ -252,44 +390,221 @@ public readonly record struct BenchResult
         if (IsFailure)
             throw new BenchOperationException(Error);
     }
+
+    /// <inheritdoc />
+    public bool Equals(BenchResult other) => _state == other._state && _state switch
+    {
+        ErrorState => EqualityComparer<BenchError?>.Default.Equals(_error, other._error),
+        _ => true,
+    };
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is BenchResult other && Equals(other);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => _state switch
+    {
+        OkState => OkState,
+        ErrorState => HashCode.Combine(ErrorState, _error),
+        _ => 0,
+    };
+
+    /// <summary>Compare two <see cref="BenchResult"/> values for equality.</summary>
+    /// <param name="left">Left operand.</param>
+    /// <param name="right">Right operand.</param>
+    /// <returns>True when both results represent the same state and equal error.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool operator ==(BenchResult left, BenchResult right) => left.Equals(right);
+
+    /// <summary>Compare two <see cref="BenchResult"/> values for inequality.</summary>
+    /// <param name="left">Left operand.</param>
+    /// <param name="right">Right operand.</param>
+    /// <returns>True when the two results differ.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool operator !=(BenchResult left, BenchResult right) => !left.Equals(right);
+
+    /// <inheritdoc />
+    public override string ToString() => _state switch
+    {
+        OkState => "Ok(())",
+        ErrorState => $"Error({_error?.Code}: {_error?.Message})",
+        _ => "Uninitialized",
+    };
 }
 
-/// <summary>Railroad-oriented outcome carrying either a strongly typed value <typeparamref name="T"/> or a structured <see cref="BenchError"/>.</summary>
+/// <summary>
+/// Railroad-oriented 3-state outcome carrying either a strongly typed value
+/// <typeparamref name="T"/> or a structured <see cref="BenchError"/>, with zero-boxing conversion to
+/// C# 15 <c>[Union]</c> <see cref="Result{T, TError}"/> in <c>RailwayForge</c>.
+/// </summary>
 /// <typeparam name="T">Success payload type.</typeparam>
-public readonly record struct BenchResult<T>
+public readonly struct BenchResult<T> : IEquatable<BenchResult<T>>
 {
+    private const byte UninitializedState = 0;
+    private const byte OkState = 1;
+    private const byte ErrorState = 2;
+
+    private readonly byte _state;
     private readonly T? _value;
     private readonly BenchError? _error;
 
-    private BenchResult(bool isSuccess, T? value, BenchError? error)
+    /// <summary>Create a successful <see cref="BenchResult{T}"/> containing <paramref name="value"/>.</summary>
+    /// <param name="value">Success payload.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public BenchResult(T value)
     {
-        IsSuccess = isSuccess;
+        _state = OkState;
         _value = value;
-        _error = error;
+        _error = null;
+    }
+
+    /// <summary>Create a failed <see cref="BenchResult{T}"/> carrying <paramref name="error"/>.</summary>
+    /// <param name="error">Structured error describing the failure.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public BenchResult(BenchError error)
+    {
+        _state = ErrorState;
+        _value = default;
+        _error = error ?? throw new ArgumentNullException(nameof(error));
+    }
+
+    /// <summary>True when this union was initialized (either Ok or Error); false for <c>default(BenchResult&lt;T&gt;)</c>.</summary>
+    public bool HasValue
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => _state != UninitializedState;
+    }
+
+    /// <summary>True when the struct was constructed via <c>default</c> or parameterless <c>new()</c>.</summary>
+    public bool IsUninitialized
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => _state == UninitializedState;
     }
 
     /// <summary>True when the operation succeeded and <see cref="Value"/> is populated.</summary>
-    public bool IsSuccess { get; }
+    public bool IsSuccess
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => _state == OkState;
+    }
 
-    /// <summary>True when the operation failed and <see cref="Error"/> is populated.</summary>
-    public bool IsFailure => !IsSuccess;
+    /// <summary>True when the operation did not succeed and either carries an error or is uninitialized.</summary>
+    public bool IsFailure
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => !IsSuccess;
+    }
 
-    /// <summary>Success payload; throws <see cref="BenchOperationException"/> when accessed on failure.</summary>
+    /// <summary>Success payload; throws <see cref="BenchOperationException"/> on failure or <see cref="InvalidOperationException"/> when uninitialized.</summary>
     public T Value => IsSuccess ? _value! : throw new BenchOperationException(Error);
 
-    /// <summary>Structured error; throws <see cref="InvalidOperationException"/> when accessed on success.</summary>
+    /// <summary>Structured error; throws <see cref="InvalidOperationException"/> when accessed on success or uninitialized <c>default</c>.</summary>
     public BenchError Error => _error ?? throw new InvalidOperationException("Cannot access Error on a successful BenchResult<T>.");
 
     /// <summary>Create a successful result containing <paramref name="value"/>.</summary>
     /// <param name="value">Success payload.</param>
     /// <returns>Successful <see cref="BenchResult{T}"/>.</returns>
-    public static BenchResult<T> Ok(T value) => new(true, value, null);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static BenchResult<T> Ok(T value) => new(value);
 
     /// <summary>Create a failed result carrying <paramref name="error"/>.</summary>
     /// <param name="error">Structured error describing the failure.</param>
     /// <returns>Failed <see cref="BenchResult{T}"/>.</returns>
-    public static BenchResult<T> Fail(BenchError error) =>
-        new(false, default, error ?? throw new ArgumentNullException(nameof(error)));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static BenchResult<T> Fail(BenchError error) => new(error);
+
+    /// <summary>Zero-boxing pattern-matching accessor for the success payload <typeparamref name="T"/>.</summary>
+    /// <param name="value">Receives the payload when succeeded.</param>
+    /// <returns>True when the operation succeeded.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool TryGetValue([MaybeNullWhen(false)] out T value)
+    {
+        if (_state == OkState)
+        {
+            value = _value!;
+            return true;
+        }
+        value = default!;
+        return false;
+    }
+
+    /// <summary>Zero-boxing pattern-matching accessor for the structured <see cref="BenchError"/>.</summary>
+    /// <param name="error">Receives the failure error when failed.</param>
+    /// <returns>True when the operation failed with an error.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool TryGetValue([MaybeNullWhen(false)] out BenchError error)
+    {
+        if (_state == ErrorState && _error is not null)
+        {
+            error = _error;
+            return true;
+        }
+        error = default!;
+        return false;
+    }
+
+    /// <summary>Extract either the success payload or the structured <see cref="BenchError"/> without boxing.</summary>
+    /// <param name="value">Receives the success payload when succeeded.</param>
+    /// <param name="error">Receives the failure error when failed.</param>
+    /// <returns>True when the operation succeeded; false when it failed with an error.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool TryGetValue([MaybeNullWhen(false)] out T value, [MaybeNullWhen(true)] out BenchError error)
+    {
+        if (_state == OkState)
+        {
+            value = _value!;
+            error = default!;
+            return true;
+        }
+        if (_state == ErrorState && _error is not null)
+        {
+            value = default!;
+            error = _error;
+            return false;
+        }
+        throw new InvalidOperationException("Uninitialized default(BenchResult<T>). Construct results from Ok(value) or Fail(error).");
+    }
+
+    /// <summary>Return the success value or compute a fallback from <paramref name="fallback"/> when failed.</summary>
+    /// <param name="fallback">Fallback factory invoked only when the result failed with an error.</param>
+    /// <returns>The contained success value or computed fallback value.</returns>
+    public T Recover(Func<BenchError, T> fallback)
+    {
+        ArgumentNullException.ThrowIfNull(fallback);
+        if (TryGetValue(out var value, out var error))
+            return value;
+        return fallback(error);
+    }
+
+    /// <summary>Convert this result into a <c>RailwayForge</c> <see cref="Result{T, TError}"/>.</summary>
+    /// <returns>Equivalent <see cref="Result{T, TError}"/> preserving <see cref="BenchError"/>.</returns>
+    public Result<T, BenchError> ToRailway() => _state switch
+    {
+        OkState => new Result<T, BenchError>(_value!),
+        ErrorState => new Result<T, BenchError>(_error!),
+        _ => throw new InvalidOperationException("Cannot convert uninitialized default(BenchResult<T>) to Result<T, BenchError>.")
+    };
+
+    /// <summary>Convert a <c>RailwayForge</c> <see cref="Result{T, TError}"/> into a <see cref="BenchResult{T}"/>.</summary>
+    /// <param name="result">Source RailwayForge result carrying <see cref="BenchError"/>.</param>
+    /// <returns>Equivalent <see cref="BenchResult{T}"/>.</returns>
+    public static BenchResult<T> FromRailway(Result<T, BenchError> result)
+    {
+        if (result.TryGetValue(out var value, out var error))
+            return Ok(value);
+        return Fail(error);
+    }
+
+    /// <summary>Implicitly convert a <see cref="BenchResult{T}"/> to a <c>RailwayForge</c> <see cref="Result{T, TError}"/>.</summary>
+    /// <param name="result">Source <see cref="BenchResult{T}"/>.</param>
+    /// <returns>Equivalent <see cref="Result{T, TError}"/>.</returns>
+    public static implicit operator Result<T, BenchError>(BenchResult<T> result) => result.ToRailway();
+
+    /// <summary>Implicitly convert a <c>RailwayForge</c> <see cref="Result{T, TError}"/> to a <see cref="BenchResult{T}"/>.</summary>
+    /// <param name="result">Source <see cref="Result{T, TError}"/>.</param>
+    /// <returns>Equivalent <see cref="BenchResult{T}"/>.</returns>
+    public static implicit operator BenchResult<T>(Result<T, BenchError> result) => FromRailway(result);
 
     /// <summary>Transform the success value without leaving the railroad.</summary>
     /// <typeparam name="TNext">Mapped value type.</typeparam>
@@ -369,6 +684,47 @@ public readonly record struct BenchResult<T>
     /// <returns>Immutable wire envelope carrying either <c>Value</c> or <c>Error</c>.</returns>
     public BenchWireResult<T> ToWire() =>
         IsSuccess ? new BenchWireResult<T>(true, _value, null) : new BenchWireResult<T>(false, default, _error);
+
+    /// <inheritdoc />
+    public bool Equals(BenchResult<T> other) => _state == other._state && _state switch
+    {
+        OkState => EqualityComparer<T?>.Default.Equals(_value, other._value),
+        ErrorState => EqualityComparer<BenchError?>.Default.Equals(_error, other._error),
+        _ => true,
+    };
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is BenchResult<T> other && Equals(other);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => _state switch
+    {
+        OkState => HashCode.Combine(OkState, _value),
+        ErrorState => HashCode.Combine(ErrorState, _error),
+        _ => 0,
+    };
+
+    /// <summary>Compare two <see cref="BenchResult{T}"/> values for equality.</summary>
+    /// <param name="left">Left operand.</param>
+    /// <param name="right">Right operand.</param>
+    /// <returns>True when both results represent the same state and equal payload or error.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool operator ==(BenchResult<T> left, BenchResult<T> right) => left.Equals(right);
+
+    /// <summary>Compare two <see cref="BenchResult{T}"/> values for inequality.</summary>
+    /// <param name="left">Left operand.</param>
+    /// <param name="right">Right operand.</param>
+    /// <returns>True when the two results differ.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool operator !=(BenchResult<T> left, BenchResult<T> right) => !left.Equals(right);
+
+    /// <inheritdoc />
+    public override string ToString() => _state switch
+    {
+        OkState => $"Ok({_value?.ToString() ?? "null"})",
+        ErrorState => $"Error({_error?.Code}: {_error?.Message})",
+        _ => "Uninitialized",
+    };
 }
 
 /// <summary>JSON-serializable railroad DTO for sending typed outcomes over HTTP/gRPC boundaries to clients and agents.</summary>

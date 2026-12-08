@@ -130,7 +130,7 @@ public sealed class FlightClientAndRailroadTests
 
         // Inject a short-circuit load (1 Ohm -> 3.3 A > 0.3 A compliance!) -> ramp MUST trip and disable output.
         nominalMock.SetSimulatedLoadResistance(1.0);
-        await bench.Smu("SMU1").SafeStateAsync();
+        Assert.True((await bench.Smu("SMU1").SafeStateAsync()).IsSuccess);
 
         var shorted = await bench.RampVoltageSafelyAsync(
             "SMU1",

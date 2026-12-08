@@ -111,9 +111,9 @@ bench.mock_dmm("bus_dmm", v = 28.0V, r = 14.0Ohm)
             var mv = await psu.MeasureVoltageAsync(1, cancellationToken).ConfigureAwait(false);
             var mi = await psu.MeasureCurrentAsync(1, cancellationToken).ConfigureAwait(false);
             var dmmV = await dmm.MeasureDcVoltageAsync(cancellationToken).ConfigureAwait(false);
-            await bench.EmergencySafeAllAsync(cancellationToken).ConfigureAwait(false);
+            var safeRes = await bench.EmergencySafeAllAsync(cancellationToken).ConfigureAwait(false);
 
-            bool ok = noComp.IsFailure && setI.IsSuccess && setV.IsSuccess && on.IsSuccess && mv.IsSuccess && mi.IsSuccess && dmmV.IsSuccess;
+            bool ok = noComp.IsFailure && setI.IsSuccess && setV.IsSuccess && on.IsSuccess && mv.IsSuccess && mi.IsSuccess && dmmV.IsSuccess && safeRes.IsSuccess;
             return new("BD-EX-001", "28V Power Bus Turn-On & Inrush Compliance", mode, ok,
                 $"NoCompBlocked={noComp.Error?.Code}, PSU={mv.Value.Volts:F2}V/{mi.Value.Amperes:F2}A, DMM={dmmV.Value.Volts:F2}V");
         }
@@ -215,9 +215,11 @@ bench.hard_limit("eps_psu", max_v = 30.0V, max_i = 4.0A, max_p = 100.0W, auto_sa
             }
 
             await using var bench = builder.Build();
-            await bench.PowerSupply("psu").SetCurrentLimitAsync(ElectricCurrent.FromAmperes(4.0), 1, cancellationToken).ConfigureAwait(false);
-            await bench.PowerSupply("psu").SetVoltageAsync(ElectricPotential.FromVolts(28.0), 1, cancellationToken).ConfigureAwait(false);
-            await bench.PowerSupply("psu").SetOutputEnabledAsync(true, 1, cancellationToken).ConfigureAwait(false);
+            var setI = await bench.PowerSupply("psu").SetCurrentLimitAsync(ElectricCurrent.FromAmperes(4.0), 1, cancellationToken).ConfigureAwait(false);
+            var setV = await bench.PowerSupply("psu").SetVoltageAsync(ElectricPotential.FromVolts(28.0), 1, cancellationToken).ConfigureAwait(false);
+            var enP = await bench.PowerSupply("psu").SetOutputEnabledAsync(true, 1, cancellationToken).ConfigureAwait(false);
+            if (setI.IsFailure || setV.IsFailure || enP.IsFailure)
+                return new("BD-EX-003", "Multi-Point I-V Load Regulation Sweep", mode, false, "PSU configuration failed.");
 
             var voltages = new List<double>();
             foreach (double loadA in new[] { 0.0, 0.5, 1.0, 1.5 })
@@ -229,9 +231,9 @@ bench.hard_limit("eps_psu", max_v = 30.0V, max_i = 4.0A, max_p = 100.0W, auto_sa
                     return new("BD-EX-003", "Multi-Point I-V Load Regulation Sweep", mode, false, "Sweep step failed.");
                 voltages.Add(v.Value.Volts);
             }
-            await bench.EmergencySafeAllAsync(cancellationToken).ConfigureAwait(false);
+            var safeRes = await bench.EmergencySafeAllAsync(cancellationToken).ConfigureAwait(false);
 
-            bool droopOk = mode == LabRunMode.CameoMock ? voltages[^1] < voltages[0] : voltages.Count == 4;
+            bool droopOk = safeRes.IsSuccess && (mode == LabRunMode.CameoMock ? voltages[^1] < voltages[0] : voltages.Count == 4);
             return new("BD-EX-003", "Multi-Point I-V Load Regulation Sweep", mode, droopOk,
                 $"Points={voltages.Count}, V0={voltages[0]:F3}V -> VmaxLoad={voltages[^1]:F3}V");
         }
@@ -366,18 +368,19 @@ bench.hard_limit("tvac", min_t = units.point(-40.0, "degC"), max_t = units.point
             }
 
             await using var bench = builder.Build();
-            await bench.PowerSupply("psu").SetCurrentLimitAsync(ElectricCurrent.FromAmperes(3.0), 1, cancellationToken).ConfigureAwait(false);
-            await bench.PowerSupply("psu").SetVoltageAsync(ElectricPotential.FromVolts(28.0), 1, cancellationToken).ConfigureAwait(false);
-            await bench.PowerSupply("psu").SetOutputEnabledAsync(true, 1, cancellationToken).ConfigureAwait(false);
+            var setI = await bench.PowerSupply("psu").SetCurrentLimitAsync(ElectricCurrent.FromAmperes(3.0), 1, cancellationToken).ConfigureAwait(false);
+            var setV = await bench.PowerSupply("psu").SetVoltageAsync(ElectricPotential.FromVolts(28.0), 1, cancellationToken).ConfigureAwait(false);
+            var enP = await bench.PowerSupply("psu").SetOutputEnabledAsync(true, 1, cancellationToken).ConfigureAwait(false);
 
             var vOpen = await bench.Dmm("dmm").MeasureDcVoltageAsync(cancellationToken).ConfigureAwait(false);
             var conn = await bench.SwitchMatrix("sw").ConnectAsync("BUS_A", "UUT_V", cancellationToken).ConfigureAwait(false);
             var routes = await bench.SwitchMatrix("sw").GetClosedRoutesAsync(cancellationToken).ConfigureAwait(false);
             var vClosed = await bench.Dmm("dmm").MeasureDcVoltageAsync(cancellationToken).ConfigureAwait(false);
             var disc = await bench.SwitchMatrix("sw").DisconnectAllAsync(cancellationToken).ConfigureAwait(false);
-            await bench.EmergencySafeAllAsync(cancellationToken).ConfigureAwait(false);
+            var safeRes = await bench.EmergencySafeAllAsync(cancellationToken).ConfigureAwait(false);
 
-            bool ok = vOpen.IsSuccess && conn.IsSuccess && routes.IsSuccess && routes.Value.Count == 1 && vClosed.IsSuccess && disc.IsSuccess;
+            bool ok = setI.IsSuccess && setV.IsSuccess && enP.IsSuccess && safeRes.IsSuccess
+                && vOpen.IsSuccess && conn.IsSuccess && routes.IsSuccess && routes.Value.Count == 1 && vClosed.IsSuccess && disc.IsSuccess;
             if (mode == LabRunMode.CameoMock)
                 ok = ok && vOpen.Value.Volts < 0.1 && vClosed.Value.Volts > 26.0;
 
@@ -524,9 +527,9 @@ bench.mock_interlock("interlock", timeout = 30s)
             }
 
             await using var bench = builder.Build();
-            await bench.DigitalIo("dio").WritePinAsync("ARM_CMD", true, cancellationToken).ConfigureAwait(false);
+            var armWrite = await bench.DigitalIo("dio").WritePinAsync("ARM_CMD", true, cancellationToken).ConfigureAwait(false);
             var pin = await bench.DigitalIo("dio").ReadPinAsync("ARM_CMD", cancellationToken).ConfigureAwait(false);
-            await bench.SafetyInterlock("interlock").KickWatchdogAsync(cancellationToken).ConfigureAwait(false);
+            var kick = await bench.SafetyInterlock("interlock").KickWatchdogAsync(cancellationToken).ConfigureAwait(false);
             bench.AdvanceSimulationTime(TimeSpan.FromSeconds(20));
             var alive = await bench.SafetyInterlock("interlock").GetStatusAsync(cancellationToken).ConfigureAwait(false);
             var daq = await bench.Daq("daq").ScanChannelsAsync([1, 2], cancellationToken).ConfigureAwait(false);
@@ -535,7 +538,7 @@ bench.mock_interlock("interlock", timeout = 30s)
             var estop = await bench.EmergencySafeAllAsync(cancellationToken).ConfigureAwait(false);
             var reset = await bench.SafetyInterlock("interlock").ResetAndArmAsync("Operator verified bench safe", cancellationToken).ConfigureAwait(false);
 
-            bool ok = pin.IsSuccess && pin.Value && alive.IsSuccess && alive.Value.IsArmed && daq.IsSuccess
+            bool ok = armWrite.IsSuccess && pin.IsSuccess && pin.Value && kick.IsSuccess && alive.IsSuccess && alive.Value.IsArmed && daq.IsSuccess
                 && tripped.IsSuccess && tripped.Value.IsTripped && estop.IsSuccess && reset.IsSuccess;
             return new("BD-EX-009", "Watchdog Interlock, DIO Arming & E-STOP", mode, ok,
                 $"AliveAt20s={alive.Value.IsArmed}, TrippedAt45s={tripped.Value.IsTripped}, DaqSamples={daq.Value.Count}");
@@ -585,16 +588,19 @@ bench.mock_dmm("dmm", v = 28.0V, r = 100.0Ohm)
 
             bench.Recorder.Record("psu", "FrontPanelNominal", "Ok", "24.0V / 2.0A verified via live UI");
             bench.RecordStep("FrontPanelControl", okPost.StatusCode == HttpStatusCode.OK && blockedPost.StatusCode == HttpStatusCode.Conflict, "Live UI enforced hard limits");
-            await bench.EmergencySafeAllAsync(cancellationToken).ConfigureAwait(false);
+            var safeRes = await bench.EmergencySafeAllAsync(cancellationToken).ConfigureAwait(false);
 
             var saved = await bench.Recorder.SaveBrotliAsync(tracePath, cancellationToken).ConfigureAwait(false);
             var loaded = await FlightRecorder.LoadBrotliAsync(tracePath, cancellationToken).ConfigureAwait(false);
-            var replay = loaded.IsSuccess ? FlightTraceReplayer.Replay(loaded.Value) : default;
+            var replay = loaded.IsSuccess
+                ? FlightTraceReplayer.Replay(loaded.Value)
+                : BenchResult<FlightReplaySummary>.Fail(loaded.Error);
             var evidence = bench.SealEvidence("EX10-UUT-01", "LabExampleSuite");
             string html = FlightAcceptanceReportGenerator.RenderHtml(evidence, bench.HardLimits, Array.Empty<HardwareProtectionReport>(), bench.SimulationClock.Status(), loaded.Value);
 
             bool ok = okPost.StatusCode == HttpStatusCode.OK
                 && blockedPost.StatusCode == HttpStatusCode.Conflict
+                && safeRes.IsSuccess
                 && saved.IsSuccess && loaded.IsSuccess && replay.IsSuccess && !string.IsNullOrEmpty(replay.Value.HeadSha256)
                 && html.Contains("EX10-UUT-01", StringComparison.Ordinal);
             return new("BD-EX-010", "Brotli FlightRecorder Replay, HTML Report & Live UI", mode, ok,

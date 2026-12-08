@@ -66,9 +66,11 @@ public sealed class FlightRecorder
     private const string GenesisHash = "0000000000000000000000000000000000000000000000000000000000000000";
     private readonly Lock _gate = new();
     private readonly List<FlightTraceEvent> _events = new();
+    private readonly List<Action<FlightTraceEvent>> _observers = new();
     private readonly ISimulationClock _simClock;
     private readonly TimeProvider _wallClock;
     private string _head = GenesisHash;
+    private long _observerFailures;
 
     /// <summary>Create a flight recorder attached to a bench name and canonical <see cref="ISimulationClock"/>.</summary>
     /// <param name="benchName">Logical bench identifier.</param>
@@ -88,6 +90,23 @@ public sealed class FlightRecorder
     /// <summary>Latest SHA-256 chain head digest.</summary>
     public string HeadSha256 { get { using (_gate.EnterScope()) return _head; } }
 
+    /// <summary>Monotonic count of observer callback exceptions isolated without affecting trace recording or hash integrity.</summary>
+    public long ObserverFailureCount => Interlocked.Read(ref _observerFailures);
+
+    /// <summary>
+    /// Subscribe a live observer invoked whenever a new <see cref="FlightTraceEvent"/> is appended.
+    /// Exceptions thrown by subscribers are isolated and counted in <see cref="ObserverFailureCount"/> without disturbing the hash chain.
+    /// </summary>
+    /// <param name="observer">Observer delegate receiving each newly appended trace event.</param>
+    /// <returns>Disposable subscription handle removing <paramref name="observer"/> on disposal.</returns>
+    public IDisposable Subscribe(Action<FlightTraceEvent> observer)
+    {
+        ArgumentNullException.ThrowIfNull(observer);
+        using (_gate.EnterScope())
+            _observers.Add(observer);
+        return new ObserverSubscription(this, observer);
+    }
+
     /// <summary>Append a new hash-chained event at the current simulation clock elapsed time.</summary>
     /// <param name="role">Instrument role or <c>bench</c>.</param>
     /// <param name="operation">Operation name.</param>
@@ -97,6 +116,8 @@ public sealed class FlightRecorder
     /// <returns>The immutable recorded <see cref="FlightTraceEvent"/>.</returns>
     public FlightTraceEvent Record(string role, string operation, string outcome, string? summary = null, string? errorCode = null)
     {
+        FlightTraceEvent ev;
+        Action<FlightTraceEvent>[]? snapshot = null;
         using (_gate.EnterScope())
         {
             long seq = _events.Count + 1;
@@ -104,10 +125,47 @@ public sealed class FlightRecorder
             var wall = _wallClock.GetUtcNow();
             string prev = _head;
             string hash = ComputeHash(seq, simTime, wall, role, operation, outcome, summary, errorCode, prev);
-            var ev = new FlightTraceEvent(seq, simTime, wall, role, operation, outcome, summary, errorCode, prev, hash);
+            ev = new FlightTraceEvent(seq, simTime, wall, role, operation, outcome, summary, errorCode, prev, hash);
             _events.Add(ev);
             _head = hash;
-            return ev;
+            if (_observers.Count > 0)
+                snapshot = _observers.ToArray();
+        }
+
+        if (snapshot is not null)
+        {
+            foreach (var observer in snapshot)
+            {
+                try { observer(ev); }
+                catch { Interlocked.Increment(ref _observerFailures); }
+            }
+        }
+        return ev;
+    }
+
+    private void Unsubscribe(Action<FlightTraceEvent> observer)
+    {
+        using (_gate.EnterScope())
+            _observers.Remove(observer);
+    }
+
+    private sealed class ObserverSubscription : IDisposable
+    {
+        private FlightRecorder? _owner;
+        private Action<FlightTraceEvent>? _observer;
+
+        public ObserverSubscription(FlightRecorder owner, Action<FlightTraceEvent> observer)
+        {
+            _owner = owner;
+            _observer = observer;
+        }
+
+        public void Dispose()
+        {
+            var owner = Interlocked.Exchange(ref _owner, null);
+            var obs = Interlocked.Exchange(ref _observer, null);
+            if (owner is not null && obs is not null)
+                owner.Unsubscribe(obs);
         }
     }
 

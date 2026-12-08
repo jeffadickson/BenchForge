@@ -8,11 +8,14 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.12.0" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.13.0" />
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.0.2" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="../../src/BenchForge/BenchForge.csproj" />
+    <ProjectReference Include="../../external/railwayforge/src/RailwayForge.Analyzers/RailwayForge.Analyzers.csproj" />
     <ProjectReference Include="../../tools/BenchForge.InstrumentDefiner/BenchForge.InstrumentDefiner.csproj" />
   </ItemGroup>
 </Project>

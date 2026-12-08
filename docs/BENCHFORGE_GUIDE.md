@@ -27,6 +27,8 @@ You do **not** need prior C# experience to use BenchForge effectively. This guid
    - [3.7 Brotli FlightRecorder, Replay & HTML Acceptance Reports](#37-brotli-flightrecorder-replay--html-acceptance-reports)
    - [3.8 Safe AI-Agent Control via Built-In MCP Server](#38-safe-ai-agent-control-via-built-in-mcp-server)
    - [3.9 Dual-Mode Testing: Same Code on Mocks & Real SCPI-TCP Hardware](#39-dual-mode-testing-same-code-on-mocks--real-scpi-tcp-hardware)
+   - [3.10 `RailwayForge` Pipelines, `ValidationBag`, OpenTelemetry & RFC 9457 ProblemDetails](#310-railwayforge-pipelines-validationbag-opentelemetry--rfc-9457-problemdetails)
+   - [3.11 Opt-In Live Structured Observability with `LogForge`](#311-opt-in-live-structured-observability-with-logforge)
 4. [Step-by-Step: Add a New SCPI Instrument & Mock It with Cameo](#4-step-by-step-add-a-new-scpi-instrument--mock-it-with-cameo)
    - [4.1 Schema v1 vs Schema v2 (Important Distinction)](#41-schema-v1-vs-schema-v2-important-distinction)
    - [4.2 Step 1 — Create the Instrument Definition JSON (Schema v1)](#42-step-1--create-the-instrument-definition-json-schema-v1)
@@ -111,7 +113,7 @@ To write your own console test script outside the repository's internal test pro
 | Gotcha | What happens if you miss it | What to write instead |
 | :--- | :--- | :--- |
 | **1. `Power` uses `decimal` (`m` suffix)** | `Power.FromWatts(120.0)` fails to compile (`CS1503`), whereas `ElectricPotential.FromVolts(28.0)` takes `double`. | Always write `Power.FromWatts(120m)` or `Power.FromMilliwatts(5m)` with the `m` suffix! |
-| **2. Never ignore a `BenchResult`** | `await psu.SetVoltageAsync(v);` compiles even if a hard limit blocked the command — silently discarding the error! | Always check `.IsFailure`, call `.ThrowIfFailure()`, or extract values with `.GetValueOrThrow()`. |
+| **2. Never ignore a `BenchResult`** | Discarding `await psu.SetVoltageAsync(v);` or writing `default(BenchResult)` now triggers compile-time `RF0001` / `RF0002` diagnostics via `RailwayForge.Analyzers` (`BenchResult<T>` also bridges directly to `Result<T, BenchError>`). | Always check `.IsFailure`, call `.ThrowIfFailure()`, extract values with `.GetValueOrThrow()`, or explicitly discard `_ = ...` when intentional. |
 | **3. Only read `.Error` when `.IsFailure`** | Accessing `result.Error` on a successful `BenchResult` throws `InvalidOperationException` (even with `result.Error?.Code`!). | Guard with `if (res.IsFailure) Console.WriteLine(res.Error.Code);` or use `res.Match(ok => ..., err => ...)`. |
 | **4. `await using var bench = ...` is RAII** | Looks unfamiliar if coming from Python (`async with`) or C++ (destructors). | `await using var bench = ...` automatically runs `EmergencySafeAllAsync()` when the block exits (even on exception). Also, ignore `.ConfigureAwait(false)` in internal library code — you do **not** need it in console apps or tests. |
 
@@ -406,6 +408,56 @@ dotnet run --project examples/BenchForge.LabExamples -c Release -- --mode both
 
 ---
 
+### 3.10 `RailwayForge` Pipelines, `ValidationBag`, OpenTelemetry & RFC 9457 ProblemDetails
+
+`BenchError` implements `RailwayForge.IForgeError` (while retaining `PhysicalStateConfidence`, `RequiresRecovery`, and `Remedy`), `BenchResult` implements C# 15 `[Union]` / `IUnion` with compile-time `RF0001`/`RF0002` checks across the solution, and `BenchResult<T>` converts zero-boxing to `Result<T, BenchError>`:
+
+```csharp
+using System.Diagnostics;
+using BenchForge.Outcomes;
+using RailwayForge;
+
+// 1. Accumulate multiple preflight validation errors before failing
+var bag = new ValidationBag<BenchError>();
+bag.Check(volts <= 28.0, BenchError.Validation("BF-V", "Voltage exceeds 28V", "eps_psu"))
+   .Check(currentLimit > 0.0, BenchError.Validation("BF-I", "Current limit required", "eps_psu"));
+BenchResult<string> config = bag.BuildBenchResult(() => "ready");
+
+// 2. Zero-boxing railway pipeline + fallback recovery
+Result<double, BenchError> rw = (await bench.Dmm("bus_dmm").MeasureDcVoltageAsync()).Map(v => v.Volts);
+double voltsOrSafe = rw.TryGetValue(out double val) ? val : 0.0;
+
+// 3. Zero-dependency OpenTelemetry span + metrics (tags railway.outcome + error.code)
+using var source = new ActivitySource("MyLab.Bench");
+var traced = await source.TraceBenchAsync("dmm.measure", () => bench.Dmm("bus_dmm").MeasureDcVoltageAsync());
+```
+
+---
+
+### 3.11 Opt-In Live Structured Observability with `LogForge`
+
+Keep `FlightRecorder` as your deterministic SHA-256 qualification trace (`.bftrace.br`), and optionally attach `BenchForge.Observability.LogForge` for live structured telemetry, unit-aware `SharpUnits` queries (`BusVoltage>27500mV`, `ChamberTemp>70degC`), SCPI logging, secret redaction, and an optional zero-install LogForge Web SPA:
+
+```csharp
+using BenchForge.Observability.LogForge;
+using UnitsNet;
+
+await using var bench = Bench.Create("obs-bench")
+    .AddModel("dmm", "Keysight34461A", "mock")
+    .Build();
+
+var sink = bench.AttachLogForge(); // Disposed automatically with bench!
+var v = (await bench.Dmm("dmm").MeasureDcVoltageAsync()).GetValueOrThrow();
+_ = sink.LogMeasurement("dmm", "BusVoltage", v);
+_ = sink.LogMeasurement("tvac", "ChamberTemp", Temperature.FromDegreesCelsius(75.0));
+
+// Unit-aware queries convert mV <-> V and degC <-> K automatically:
+var highVoltage = sink.Query("BusVoltage>=0V kind:si.voltage");
+var hotSoak = sink.Query("ChamberTemp>70degC");
+```
+
+---
+
 ## 4. Step-by-Step: Add a New SCPI Instrument & Mock It with Cameo
 
 ### 4.1 Schema v1 vs Schema v2 (Important Distinction)
@@ -647,5 +699,5 @@ BenchForge is explicit about what is verified vs. still evolving (see [`requirem
 1. **Physical hardware validation**: All 81 clean-room SCPI profiles are verified against unit tests and loopback SCPI-TCP sockets, **not** energized physical instruments yet. Always verify SCPI strings and channel syntax against your instrument's programming manual before connecting real hardware.
 2. **Multi-channel PSU output enable**: `GeneratedBenchPowerSupply.SetOutputEnabledAsync` currently sends `OUTP ON` / `OUTP OFF` without a channel suffix (e.g., `,(@1)`), and `SafeStateAsync` zeroes channel 1 voltage without sending `OUTP OFF`. Verify channel-enable syntax for multi-channel supplies.
 3. **Cameo callbacks**: Behavioral callbacks (`load_fn`, `measure_v_fn`, `step_fn`) currently attach to `mock_psu`/`mock_smu`, `mock_dmm`, and `mock_thermal` — not yet to generated `*Mock.g.cs` sessions or coupled `DigitalTwinPlant` graphs (use C# `WithDigitalTwin(...)` or `.cameo.json` for coupled electrical twins).
-4. **Silent `BenchResult` discards**: Standard C# does not warn if you forget to check the `BenchResult` returned by `await psu.SetVoltageAsync(...)`. Always chain `.ThrowIfFailure()` or inspect `.IsFailure`.
+4. **Checking `BenchResult` vs `BenchResult<T>`**: `RailwayForge.Analyzers` enforces compile-time `RF0001`/`RF0002` checks on void actuation/safety calls returning `BenchResult` and `RailwayForge.Result<T, BenchError>`, while generic `BenchResult<T>` keeps `.Value` compatibility (bridge it via `.ToRailway()` or inspect `.IsFailure`/`.GetValueOrThrow()`).
 5. **TCP session lifetime**: `AddModel(..., "tcp://...")` opens a `ScpiTcpSession`; for long-running services that create/destroy many short-lived `BenchSession` instances, dispose custom `ScpiTcpSession` handles explicitly.

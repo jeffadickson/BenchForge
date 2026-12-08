@@ -2,7 +2,7 @@
 
 **Safe, unit-checked .NET 11 lab automation & deterministic instrument mocks.**
 
-BenchForge replaces fragile VISA/SCPI scripts and LabVIEW racks with one clean C# front door (`Bench` / `BenchSession`), **81 built-in clean-room SCPI driver/mock pairs**, unbypassable fail-safe hard ceilings (`InstrumentHardLimits`), real **`Cameo-script`** (`.cameo`) unit-typed mocks with simulation time, and a zero-install live **Web Front Panel** (`BenchForge.UI`).
+BenchForge replaces fragile VISA/SCPI scripts and LabVIEW racks with one clean C# front door (`Bench` / `BenchSession`), **81 built-in clean-room SCPI driver/mock pairs**, unbypassable fail-safe hard ceilings (`InstrumentHardLimits`), compile-time `RailwayForge` result-usage enforcement (`RF0001`/`RF0002`), real **`Cameo-script`** (`.cameo`) unit-typed mocks with simulation time, optional `LogForge` unit-aware live telemetry, and a zero-install live **Web Front Panel** (`BenchForge.UI`).
 
 > **New to BenchForge (or coming from Python / C++ / Go / Rust / LabVIEW)?** Start with the **[BenchForge Programmer's Guide](docs/BENCHFORGE_GUIDE.md)** — a full walkthrough of every feature, C#/UnitsNet tips, and how to add a new SCPI instrument & mock its physics with Cameo.
 
@@ -61,11 +61,12 @@ await using var bench = BenchForge.Cameo.CameoScriptBenchLoader
 
 | Module | Purpose |
 | --- | --- |
-| `src/BenchForge` | Streamlined `Bench` front door, 16 `IBench*` interfaces, 81 clean-room SCPI drivers/mocks, `ScpiTcpSession`, `InstrumentHardLimits`, `AdjustableSimulationClock`, `DigitalTwinPlant`, `FlightRecorder`, HTML Acceptance Reports, `BenchMcpServer` |
+| `src/BenchForge` | Streamlined `Bench` front door, 16 `IBench*` interfaces, 81 clean-room SCPI drivers/mocks, `ScpiTcpSession`, `InstrumentHardLimits`, `AdjustableSimulationClock`, `DigitalTwinPlant`, `FlightRecorder`, HTML Acceptance Reports, `BenchMcpServer`, `RailwayForge` (`IForgeError`, `[Union]`, `RF0001`/`RF0002` analyzers, `ValidationBag`, OpenTelemetry) |
 | `src/BenchForge.Cameo` | Real `Cameo-script` (`.cameo`) hermetic mock & bench host with native `SharpUnits` literals and simulation-time callbacks |
+| `src/BenchForge.Observability.LogForge` | Optional live `LogForge` sink (`bench.AttachLogForge()`) mirroring `FlightRecorder`, indexing `UnitsNet` as queryable `SharpUnits` quantities, secret redaction, and optional embedded LogForge Web UI |
 | `src/BenchForge.UI` | Headless C# `BenchFrontPanelController` ViewModels + embedded zero-install live Web Front Panel (`bench.StartFrontPanelAsync()`) |
 | `src/BenchForge.Ivi.Official` | All 9 official `IviFoundation.Driver.*` 2.1.0 railroad adapters |
-| `src/BenchForge.Host.Server` / `Client` | Private-lab network instrument host with RBAC, leases, fencing, `/api/v2/*` limits, and hash-chained audit logs |
+| `src/BenchForge.Host.Server` / `Client` | Private-lab network instrument host with RBAC, leases, fencing, `/api/v2/*` limits, RFC 9457 ProblemDetails adapters, and hash-chained audit logs |
 | `src/BenchForge.Procedures` | Optional `StarLark-cs` mock procedure runtime |
 | `src/BenchForge.Experiments` | DI experiment composition, `VirtualBenchGraph`, and `AutoMockRuleFiles` |
 | `tools/BenchForge.Cli` | `run-cameo`, `describe-cameo`, `ui`, `export-cameo-defaults`, `mcp-serve` |

@@ -129,14 +129,14 @@ public static class Program
             var lim = bench.HardLimits.TryGet(psuRole);
             double safeV = Math.Min(12.0, lim?.MaxVoltage?.Volts ?? 12.0);
             double safeI = Math.Min(1.5, lim?.MaxCurrent?.Amperes ?? 1.5);
-            await bench.PowerSupply(psuRole).SetCurrentLimitAsync(ElectricCurrent.FromAmperes(safeI)).ConfigureAwait(false);
-            await bench.PowerSupply(psuRole).SetVoltageAsync(ElectricPotential.FromVolts(safeV)).ConfigureAwait(false);
-            await bench.PowerSupply(psuRole).SetOutputEnabledAsync(true).ConfigureAwait(false);
+            var setI = await bench.PowerSupply(psuRole).SetCurrentLimitAsync(ElectricCurrent.FromAmperes(safeI)).ConfigureAwait(false);
+            var setV = await bench.PowerSupply(psuRole).SetVoltageAsync(ElectricPotential.FromVolts(safeV)).ConfigureAwait(false);
+            var setOn = await bench.PowerSupply(psuRole).SetOutputEnabledAsync(true).ConfigureAwait(false);
             bench.AdvanceSimulationTime(TimeSpan.FromSeconds(10));
             var mv = await bench.PowerSupply(psuRole).MeasureVoltageAsync().ConfigureAwait(false);
             var mi = await bench.PowerSupply(psuRole).MeasureCurrentAsync().ConfigureAwait(false);
-            bool ok = mv.IsSuccess && mi.IsSuccess;
-            string summary = ok ? $"Nominal bus {mv.Value.Volts:F3} V / {mi.Value.Amperes:F3} A" : "Measurement fault";
+            bool ok = setI.IsSuccess && setV.IsSuccess && setOn.IsSuccess && mv.IsSuccess && mi.IsSuccess;
+            string summary = ok ? $"Nominal bus {mv.Value.Volts:F3} V / {mi.Value.Amperes:F3} A" : "Command or measurement fault";
             bench.RecordStep($"PowerBus({psuRole})", ok, summary);
             bench.Recorder.Record(psuRole, "MeasureNominal", ok ? "Ok" : "Fault", summary);
         }
@@ -152,7 +152,7 @@ public static class Program
             bench.Recorder.Record(scopeRole, "WaveformAnalyze", ok ? "Ok" : "Fault", summary);
         }
 
-        await bench.EmergencySafeAllAsync().ConfigureAwait(false);
+        _ = await bench.EmergencySafeAllAsync().ConfigureAwait(false);
         var evidence = bench.SealEvidence(uutSerial, "BenchForge.Cli");
         var traceBundle = bench.Recorder.ExportBundle();
 

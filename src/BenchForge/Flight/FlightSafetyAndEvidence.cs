@@ -284,7 +284,7 @@ public static class SafeVoltageRampController
         {
             if (cancellationToken.IsCancellationRequested)
             {
-                await smu.SafeStateAsync(CancellationToken.None).ConfigureAwait(false);
+                _ = await smu.SafeStateAsync(CancellationToken.None).ConfigureAwait(false);
                 return BenchResult<IReadOnlyList<VoltageRampSample>>.Fail(new BenchError(
                     "BF-RAMP-CANCELLED",
                     BenchErrorKind.UncertainPhysicalState,
@@ -299,7 +299,7 @@ public static class SafeVoltageRampController
             var setRes = await smu.SetVoltageAsync(ElectricPotential.FromVolts(nextV), 1, cancellationToken).ConfigureAwait(false);
             if (setRes.IsFailure)
             {
-                await smu.SafeStateAsync(CancellationToken.None).ConfigureAwait(false);
+                _ = await smu.SafeStateAsync(CancellationToken.None).ConfigureAwait(false);
                 return BenchResult<IReadOnlyList<VoltageRampSample>>.Fail(setRes.Error);
             }
 
@@ -312,7 +312,7 @@ public static class SafeVoltageRampController
 
             if (measV.IsFailure || measI.IsFailure || tripped.IsFailure)
             {
-                await smu.SafeStateAsync(CancellationToken.None).ConfigureAwait(false);
+                _ = await smu.SafeStateAsync(CancellationToken.None).ConfigureAwait(false);
                 var err = measV.IsFailure ? measV.Error : measI.IsFailure ? measI.Error : tripped.Error;
                 return BenchResult<IReadOnlyList<VoltageRampSample>>.Fail(err);
             }
@@ -321,7 +321,7 @@ public static class SafeVoltageRampController
 
             if (abortOnComplianceTrip && tripped.Value)
             {
-                await smu.SafeStateAsync(CancellationToken.None).ConfigureAwait(false);
+                _ = await smu.SafeStateAsync(CancellationToken.None).ConfigureAwait(false);
                 return BenchResult<IReadOnlyList<VoltageRampSample>>.Fail(new BenchError(
                     "BF-COMPLIANCE-TRIP",
                     BenchErrorKind.ComplianceTripped,

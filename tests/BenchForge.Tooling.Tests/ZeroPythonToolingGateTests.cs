@@ -1,6 +1,13 @@
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 using BenchForge.InstrumentDefiner;
+using BenchForge.Outcomes;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
+using RailwayForge;
+using RailwayForge.Analyzers;
 using Xunit;
 
 namespace BenchForge.Tooling.Tests;
@@ -116,6 +123,58 @@ public sealed class ZeroPythonToolingGateTests
         string dir = Path.Combine(RepoRoot, "instrument-definitions");
         var profiles = InstrumentDefinerEngine.DiscoverProfiles(dir);
         Assert.True(profiles.Count >= 80, $"Expected >= 80 instrument profiles, found {profiles.Count}.");
+    }
+
+    /// <summary>Verify RailwayForge.Analyzers flags discarded BenchResult (RF0001) and uninitialized default BenchResult/Result (RF0002).</summary>
+    /// <returns>Async completion of Roslyn analyzer verification.</returns>
+    [Fact]
+    public async Task RailwayForgeAnalyzersEnforceRf0001AndRf0002OnBenchResult()
+    {
+        const string source = """
+            using BenchForge.Outcomes;
+            using RailwayForge;
+
+            public static class Probe
+            {
+                public static BenchResult Actuate() => BenchResult.Ok();
+
+                public static void BadDiscard()
+                {
+                    Actuate();
+                }
+
+                public static BenchResult BadDefaultBench() => default;
+                public static Result<int, BenchError> BadDefaultRailway() => default;
+            }
+            """;
+
+        var tree = CSharpSyntaxTree.ParseText(source);
+        var runtimeDir = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
+        var refs = new List<MetadataReference>
+        {
+            MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
+            MetadataReference.CreateFromFile(typeof(BenchResult).Assembly.Location),
+            MetadataReference.CreateFromFile(typeof(Result<,>).Assembly.Location)
+        };
+        foreach (string dll in new[] { "System.Runtime.dll", "netstandard.dll" })
+        {
+            string candidate = Path.Combine(runtimeDir, dll);
+            if (File.Exists(candidate))
+                refs.Add(MetadataReference.CreateFromFile(candidate));
+        }
+
+        var compilation = CSharpCompilation.Create(
+            "BenchForgeAnalyzerProbe",
+            [tree],
+            refs,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+        var withAnalyzers = compilation.WithAnalyzers(
+            ImmutableArray.Create<DiagnosticAnalyzer>(new ResultUsageAnalyzer()));
+
+        var diags = await withAnalyzers.GetAnalyzerDiagnosticsAsync();
+        Assert.Contains(diags, d => d.Id == ResultUsageAnalyzer.UnusedResultId && d.GetMessage().Contains("BenchResult", StringComparison.Ordinal));
+        Assert.Equal(2, diags.Count(d => d.Id == ResultUsageAnalyzer.DefaultResultId));
     }
 
     private static (int ExitCode, string Stdout, string Stderr) RunDotnet(params string[] args)

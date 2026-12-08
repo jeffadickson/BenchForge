@@ -8,6 +8,7 @@
     <Project Path="src/BenchForge.Host.Contracts/BenchForge.Host.Contracts.csproj" />
     <Project Path="src/BenchForge.Host.Server/BenchForge.Host.Server.csproj" />
     <Project Path="src/BenchForge.Ivi.Official/BenchForge.Ivi.Official.csproj" />
+    <Project Path="src/BenchForge.Observability.LogForge/BenchForge.Observability.LogForge.csproj" />
     <Project Path="src/BenchForge.Plotting/BenchForge.Plotting.csproj" />
     <Project Path="src/BenchForge.Plotting.ScottPlot/BenchForge.Plotting.ScottPlot.csproj" />
     <Project Path="src/BenchForge.Procedures/BenchForge.Procedures.csproj" />
@@ -23,6 +24,7 @@
     <Project Path="tests/BenchForge.Host.Tests/BenchForge.Host.Tests.csproj" />
     <Project Path="tests/BenchForge.Ivi.Official.Tests/BenchForge.Ivi.Official.Tests.csproj" />
     <Project Path="tests/BenchForge.LabExamples.Tests/BenchForge.LabExamples.Tests.csproj" />
+    <Project Path="tests/BenchForge.Observability.LogForge.Tests/BenchForge.Observability.LogForge.Tests.csproj" />
     <Project Path="tests/BenchForge.Procedures.Tests/BenchForge.Procedures.Tests.csproj" />
     <Project Path="tests/BenchForge.Tests/BenchForge.Tests.csproj" />
     <Project Path="tests/BenchForge.TimeSeries.Sqlite.Tests/BenchForge.TimeSeries.Sqlite.Tests.csproj" />
