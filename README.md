@@ -4,6 +4,8 @@
 
 BenchForge replaces fragile VISA/SCPI scripts and LabVIEW racks with one clean C# front door (`Bench` / `BenchSession`), **81 built-in clean-room SCPI driver/mock pairs**, unbypassable fail-safe hard ceilings (`InstrumentHardLimits`), real **`Cameo-script`** (`.cameo`) unit-typed mocks with simulation time, and a zero-install live **Web Front Panel** (`BenchForge.UI`).
 
+> **New to BenchForge (or coming from Python / C++ / Go / Rust / LabVIEW)?** Start with the **[BenchForge Programmer's Guide](docs/BENCHFORGE_GUIDE.md)** — a full walkthrough of every feature, C#/UnitsNet tips, and how to add a new SCPI instrument & mock its physics with Cameo.
+
 ## Start Here (10-Line Lab Automation Front Door)
 
 ### 1. Control real instruments (or 1-line mocks) in C# with unbypassable hard limits
@@ -27,9 +29,9 @@ await using var bench = Bench.Create("eps-bench")
 // Optional: pop up a zero-install live Web Front Panel (E-STOP, gauges, waveforms, limits)
 await using var ui = await bench.StartFrontPanelAsync(port: 5055);
 
-await bench.PowerSupply("eps_psu").SetCurrentLimitAsync(ElectricCurrent.FromAmperes(3.0));
-await bench.PowerSupply("eps_psu").SetVoltageAsync(ElectricPotential.FromVolts(28.0));
-await bench.PowerSupply("eps_psu").SetOutputEnabledAsync(true);
+(await bench.PowerSupply("eps_psu").SetCurrentLimitAsync(ElectricCurrent.FromAmperes(3.0))).ThrowIfFailure();
+(await bench.PowerSupply("eps_psu").SetVoltageAsync(ElectricPotential.FromVolts(28.0))).ThrowIfFailure();
+(await bench.PowerSupply("eps_psu").SetOutputEnabledAsync(true)).ThrowIfFailure();
 var v = (await bench.Dmm("bus_dmm").MeasureDcVoltageAsync()).GetValueOrThrow();
 ```
 
@@ -82,7 +84,7 @@ This library includes simulated and hardware-unvalidated SCPI profiles; validate
 
 ## Quick start
 
-Prerequisites: Python 3.10+ (with venv), curl and GNU Make on Unix; Python and PowerShell on Windows.
+Prerequisites: .NET 11 SDK (`11.0.100`, auto-provisioned by `scripts/bootstrap.sh` / `scripts/bootstrap.ps1`), curl and GNU Make on Unix; PowerShell on Windows (zero Python required).
 
 ```bash
 make setup

@@ -137,7 +137,7 @@ demo-generated-mock:
 # Compiled C# InstrumentDefiner metadata checks (zero Python).
 definer-check:
 	$(DOTNET) test tests/BenchForge.Tooling.Tests/BenchForge.Tooling.Tests.csproj -c Release
-	$(DOTNET) run --project tools/BenchForge.InstrumentDefiner/BenchForge.InstrumentDefiner.csproj -c Release -- discover instruments
+	$(DOTNET) run --project tools/BenchForge.InstrumentDefiner/BenchForge.InstrumentDefiner.csproj -c Release -- discover instrument-definitions
 
 .PHONY: docs docs-check
 docs-check:
@@ -177,11 +177,11 @@ alpha-check: check-generated import-check demo-alpha
 
 .PHONY: instrument-source-inventory
 instrument-source-inventory:
-	$(DOTNET) run --project tools/BenchForge.InstrumentDefiner/BenchForge.InstrumentDefiner.csproj -c Release -- discover instruments
+	$(DOTNET) run --project tools/BenchForge.InstrumentDefiner/BenchForge.InstrumentDefiner.csproj -c Release -- discover instrument-definitions
 
 .PHONY: instrument-normalize
 instrument-normalize:
-	$(DOTNET) run --project tools/BenchForge.InstrumentDefiner/BenchForge.InstrumentDefiner.csproj -c Release -- normalize instruments
+	$(DOTNET) run --project tools/BenchForge.InstrumentDefiner/BenchForge.InstrumentDefiner.csproj -c Release -- normalize instrument-definitions
 
 # Schema-v2 simulation-only emitter. Never enables physical I/O from unreviewed data.
 .PHONY: generate-v2-preview check-v2-preview
